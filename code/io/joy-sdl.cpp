@@ -249,6 +249,32 @@ void setPlayerJoystick(Joystick* stick, short cid)
 }
 
 /**
+ * Uses a connected controller as Joy-0 when no joystick is bound to it, preferring sticks SDL knows as gamepads.
+ * Handhelds always have a built-in controller, but the game defaults to none.
+ */
+void autoSelectPlayerJoystick()
+{
+	if (pJoystick[CID_JOY0] != nullptr) {
+		return;
+	}
+
+	Joystick* pick = nullptr;
+	for (auto& stick : joysticks) {
+		if (!stick->isAttached() || std::find(pJoystick.begin(), pJoystick.end(), stick.get()) != pJoystick.end()) {
+			continue;
+		}
+		if (pick == nullptr || (stick->isGamepad() && !pick->isGamepad())) {
+			pick = stick.get();
+		}
+	}
+
+	if (pick != nullptr) {
+		mprintf(("  No joystick is set as Joy-0, picking the first connected controller\n"));
+		setPlayerJoystick(pick, CID_JOY0);
+	}
+}
+
+/**
  * Scripting callback for displaying the given joystick's name
  */
 SCP_string joystick_display(Joystick* stick)
@@ -561,6 +587,8 @@ bool device_event_handler(const SDL_Event &evt)
 				}
 			}
 		}
+
+		autoSelectPlayerJoystick();
 	}
 	else if (evtType == SDL_EVENT_JOYSTICK_REMOVED)
 	{
@@ -583,6 +611,8 @@ bool device_event_handler(const SDL_Event &evt)
 				break;
 			}
 		}
+
+		autoSelectPlayerJoystick();
 	}
 
 	return true;
@@ -1303,6 +1333,8 @@ namespace joystick
 				}
 			}
 		}
+
+		autoSelectPlayerJoystick();
 
 		bool used = false;
 		for (const auto pJoy : pJoystick) {

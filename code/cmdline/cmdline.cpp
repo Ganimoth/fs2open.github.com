@@ -234,6 +234,8 @@ Flag exe_params[] =
 	{ "-no_geo_effects",	"Disable geometry shader for effects",		true,	0,									EASY_DEFAULT,					"Troubleshoot", "http://www.hard-light.net/wiki/index.php/Command-Line_Reference#-no_geo_effects", },
 	{ "-set_cpu_affinity",	"Sets processor affinity to config value",	true,	0,									EASY_DEFAULT,					"Troubleshoot", "http://www.hard-light.net/wiki/index.php/Command-Line_Reference#-set_cpu_affinity", },
 	{ "-nograb",			"Disables mouse grabbing",					true,	0,									EASY_DEFAULT,					"Troubleshoot", "http://www.hard-light.net/wiki/index.php/Command-Line_Reference#-nograb", },
+	{ "-software_cursor",	"Draw the mouse cursor in-game",			true,	0,		EASY_DEFAULT,					"Troubleshoot", "", },
+	{ "-mouse_recenter",	"Recenter the mouse while flying",			true,	0,		EASY_DEFAULT,					"Troubleshoot", "", },
 	{ "-noshadercache",		"Disables the shader cache",				true,	0,									EASY_DEFAULT,					"Troubleshoot", "http://www.hard-light.net/wiki/index.php/Command-Line_Reference#-noshadercache", },
 	{ "-prefer_ipv4",		"Prefer IPv4 DNS lookups",					true,	0,									EASY_DEFAULT,					"Troubleshoot", "http://www.hard-light.net/wiki/index.php/Command-Line_Reference#-prefer_ipv4", },
 	{ "-prefer_ipv6",		"Prefer IPv6 DNS lookups",					true,	0,									EASY_DEFAULT,					"Troubleshoot", "http://www.hard-light.net/wiki/index.php/Command-Line_Reference#-prefer_ipv6", },
@@ -465,6 +467,8 @@ cmdline_parm gl_finish ("-gl_finish", NULL, AT_NONE);
 cmdline_parm no_geo_sdr_effects("-no_geo_effects", NULL, AT_NONE);
 cmdline_parm set_cpu_affinity("-set_cpu_affinity", NULL, AT_NONE);
 cmdline_parm nograb_arg("-nograb", NULL, AT_NONE);
+cmdline_parm software_cursor_arg("-software_cursor", NULL, AT_NONE);	// Cmdline_software_cursor
+cmdline_parm mouse_recenter_arg("-mouse_recenter", NULL, AT_NONE);	// Cmdline_mouse_recenter
 cmdline_parm noshadercache_arg("-noshadercache", NULL, AT_NONE);
 cmdline_parm prefer_ipv4_arg("-prefer_ipv4", nullptr, AT_NONE);
 cmdline_parm prefer_ipv6_arg("-prefer_ipv6", nullptr, AT_NONE);
@@ -489,6 +493,8 @@ bool Cmdline_gl_finish = false;
 bool Cmdline_no_geo_sdr_effects = false;
 bool Cmdline_set_cpu_affinity = false;
 bool Cmdline_nograb = false;
+bool Cmdline_software_cursor = false;
+bool Cmdline_mouse_recenter = false;
 bool Cmdline_noshadercache = false;
 bool Cmdline_prefer_ipv4 = false;
 bool Cmdline_prefer_ipv6 = false;
@@ -2229,6 +2235,16 @@ bool SetCmdlineParams()
 	if (nograb_arg.found())
 	{
 		Cmdline_nograb = true;
+	}
+
+	if (software_cursor_arg.found())
+	{
+		Cmdline_software_cursor = true;
+	}
+
+	if (mouse_recenter_arg.found())
+	{
+		Cmdline_mouse_recenter = true;
 	}
 
 	if (noshadercache_arg.found())

@@ -6,8 +6,17 @@ layout (location=0) out vec4 fragOut0;
 layout (location=1) out vec4 fragOut1;
 layout (location=2) out vec4 fragOut2;
 layout (location=3) out vec4 fragOut3;
+// On GPUs without draw buffers for locations 4/5 (GLES), these become plain variables and their writes are discarded
+#ifdef NO_DRAW_BUFFER_4
+vec4 fragOut4;
+#else
 layout (location=4) out vec4 fragOut4;
+#endif
+#ifdef NO_DRAW_BUFFER_5
+vec4 fragOut5;
+#else
 layout (location=5) out vec4 fragOut5;
+#endif
 
 void main()
 {

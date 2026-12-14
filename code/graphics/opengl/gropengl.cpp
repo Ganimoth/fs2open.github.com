@@ -6,7 +6,7 @@
 #include <direct.h>
 #endif
 
-#if !defined __APPLE_CC__ && !defined __ANDROID__ && defined SCP_UNIX
+#if !defined __APPLE_CC__ && !defined __ANDROID__ && defined SCP_UNIX && !defined USE_OPENGL_ES
 #include<glad/glad_glx.h>
 //Required because X defines none and always, which is used later
 #undef None
@@ -58,6 +58,7 @@ static const int MIN_REQUIRED_GLSL_VERSION = 150;
 
 int GL_version = 0;
 int GLSL_version = 0;
+int GL_max_draw_buffers = 8; // Queried on ES, where the shader header depends on it
 
 bool GL_initted = 0;
 
@@ -757,6 +758,12 @@ int  gr_opengl_save_screen()
 	int width_times_pixel;
 
 	gr_opengl_reset_clip();
+
+#ifdef USE_OPENGL_ES
+	// Reading back the screen is unreliable on mobile drivers (wrong channel order, stale alpha, garbage after
+	// some settings changes). Without a saved screen, gr_restore_screen() clears to black instead.
+	return -1;
+#endif
 
 	if (GL_saved_screen || GL_screen_pbo) {
 		// already have a screen saved so just bail...
@@ -1466,7 +1473,8 @@ bool gr_opengl_init(std::unique_ptr<os::GraphicsOperations>&& graphicsOps)
 		Error(LOCATION, "Failed to load OpenGL!");
 	}
 
-#if !defined __APPLE_CC__ && !defined __ANDROID__ && defined SCP_UNIX
+#if !defined __APPLE_CC__ && !defined __ANDROID__ && defined SCP_UNIX && !defined USE_OPENGL_ES
+	// GLX is only needed by the OpenXR code, and an EGL/GLES context (KMSDRM, Wayland) has no GLX at all
 	if (!gladLoadGLXLoader(GL_context->getLoaderFunction(), nullptr, 0)) {
 		Error(LOCATION, "Failed to load GLX!");
 	}
@@ -1516,14 +1524,13 @@ bool gr_opengl_init(std::unique_ptr<os::GraphicsOperations>&& graphicsOps)
 	mprintf(("  BPTC texture support : %s\n", GLAD_GL_ARB_texture_compression_bptc ? NOX("YES") : NOX("NO")));
 
 	#ifdef USE_OPENGL_ES
-	GLint maxBuffers;
-	glGetIntegerv(GL_MAX_DRAW_BUFFERS, &maxBuffers);
-	mprintf(("  Max draw buffers : %d\n", maxBuffers));
+	glGetIntegerv(GL_MAX_DRAW_BUFFERS, &GL_max_draw_buffers);
+	mprintf(("  Max draw buffers : %d\n", GL_max_draw_buffers));
 
-	if (maxBuffers < 6 && (Cmdline_deferred_lighting_cockpit || Cmdline_no_deferred_lighting != 0)) {
-		Warning(LOCATION,
-			"Deferred lightning is enabled in settings but the gpu does not support the minimum of 6 draw buffers. "
-			"This will result in rendering errors.");
+	if (GL_max_draw_buffers < 6) {
+		// The G-buffer has 6 color attachments, and on ES each one needs its own draw buffer
+		mprintf(("  Deferred lighting needs 6 draw buffers, so it is disabled on this GPU.\n"));
+		Deferred_lighting_unsupported = true;
 	}
 	
 	mprintf(("  Depth Clamp support : %s\n", GLAD_GL_EXT_depth_clamp ? NOX("YES") : NOX("NO")));

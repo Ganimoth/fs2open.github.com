@@ -15,6 +15,8 @@ precision highp sampler2DArrayShadow;
 
 #ifndef GL_ES
 layout(location = 0) out vec4 fragOut0;
+#elif defined(NO_DRAW_BUFFER_5)
+vec4 fragOut0; // The GPU has no draw buffer for location 5. Deferred lighting is disabled there, so this never draws.
 #else
 layout(location = 5) out vec4 fragOut0; //COLOR_ATTACHMENTn is on location n in ES, here it uses COLOR_ATTACHMENT5
 #endif

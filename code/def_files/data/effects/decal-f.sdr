@@ -41,7 +41,11 @@ layout (location=1) out vec4 fragOut1; // Normal buffer
 layout (location=2) out vec4 fragOut2; // Emissive buffer
 #else
 layout (location=2) out vec4 fragOut1; // Normal buffer   -> COLOR_ATTACHMENT2
+#ifdef NO_DRAW_BUFFER_4
+vec4 fragOut2; // The GPU has no draw buffer for location 4, so this write is discarded
+#else
 layout (location=4) out vec4 fragOut2; // Emissive buffer -> COLOR_ATTACHMENT4
+#endif
 #endif
 
 flat in mat4 invModelMatrix;

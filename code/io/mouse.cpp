@@ -14,8 +14,12 @@
 #include <windowsx.h>
 #endif
 
+#include <cmath>
+
 #include "controlconfig/controlsconfig.h"
 #include "graphics/2d.h"
+#include "io/cursor.h"
+#include "io/joy.h"
 #include "io/mouse.h"
 #include "options/Option.h"
 #include "scripting/scripting.h"
@@ -54,6 +58,16 @@ int mouse_x2_up = 0;
 LOCAL float Mouse_dx = 0.0f;
 LOCAL float Mouse_dy = 0.0f;
 LOCAL float Mouse_dz = 0.0f;
+
+// Fallback for video drivers without a working relative mouse mode (KMSDRM, SDL2-backed SDL3): while the
+// mouse is grabbed, the hidden cursor is warped back to the window center every frame so it never stops at
+// a window edge. All positions here are in window pixels.
+LOCAL bool Mouse_recenter = false;
+LOCAL bool Mouse_recenter_warp_pending = false;
+LOCAL float Mouse_recenter_x = 0.0f;
+LOCAL float Mouse_recenter_y = 0.0f;
+LOCAL float Mouse_window_x = 0.0f;
+LOCAL float Mouse_window_y = 0.0f;
 
 // Mouse wheel delta tracking movement not position. Resets every frame.
 int Mouse_wheel_dx = 0;
@@ -136,6 +150,9 @@ namespace
 			return false;
 		}
 
+		Mouse_window_x = e.motion.x;
+		Mouse_window_y = e.motion.y;
+
 		// SDL reports these in window pixels, the rest of the engine works in render pixels
 		float x = e.motion.x;
 		float y = e.motion.y;
@@ -144,6 +161,13 @@ namespace
 		float dx = e.motion.xrel;
 		float dy = e.motion.yrel;
 		gr_window_to_render_pos(dx, dy);
+
+		if (Mouse_recenter_warp_pending && std::fabs(e.motion.x - Mouse_recenter_x) < 1.0f &&
+			std::fabs(e.motion.y - Mouse_recenter_y) < 1.0f) {
+			// This is the motion of our own warp back to the center, not a movement of the player
+			Mouse_recenter_warp_pending = false;
+			dx = dy = 0.0f;
+		}
 
 		mouse_event(x, y, dx, dy);
 
@@ -574,6 +598,118 @@ void mouse_reset_deltas()
 {
 	Mouse_dx = Mouse_dy = Mouse_dz = 0;
 	Mouse_wheel_dx = Mouse_wheel_dy = 0;
+}
+
+void mouse_set_recenter(bool enable)
+{
+	if (enable != Mouse_recenter) {
+		mprintf(("Mouse: %s recentering the grabbed cursor every frame.\n", enable ? "Started" : "Stopped"));
+	}
+	Mouse_recenter = enable;
+	Mouse_recenter_warp_pending = false;
+}
+
+// Moves the menu cursor with the left stick of Joy-0, for handhelds without a mouse. The motion is sent as an
+// SDL mouse motion event, so the engine and the scripted UI both see it like a real mouse movement.
+void mouse_joystick_frame()
+{
+	static Uint64 last_ticks = 0;
+	static float pos_x = -1.0f;
+	static float pos_y = -1.0f;
+
+	const Uint64 now = SDL_GetTicks();
+	const float dt = (last_ticks == 0) ? 0.0f : std::min(static_cast<float>(now - last_ticks) / 1000.0f, 0.1f);
+	last_ticks = now;
+
+	auto cursor = io::mouse::CursorManager::get();
+	if (!mouse_inited || !os_foreground() || cursor == nullptr || !cursor->isCursorShown()) {
+		return;
+	}
+
+	auto stick = io::joystick::getPlayerJoystick(CID_JOY0);
+	if (stick == nullptr || !stick->isAttached() || stick->numAxes() < 2) {
+		return;
+	}
+
+	// Axes 0 and 1 are the left stick, for gamepads and for most other controllers
+	auto shape = [](Sint16 raw) {
+		const float deadzone = 0.2f;
+		const float value = std::max(-1.0f, std::min(raw / 32767.0f, 1.0f));
+		const float magnitude = std::fabs(value);
+		if (magnitude <= deadzone) {
+			return 0.0f;
+		}
+		const float scaled = (magnitude - deadzone) / (1.0f - deadzone);
+		// Quadratic, so small deflections allow precise pointing
+		return std::copysign(scaled * scaled, value);
+	};
+	const float sx = shape(stick->getAxis(0));
+	const float sy = shape(stick->getAxis(1));
+	if ((sx == 0.0f && sy == 0.0f) || dt == 0.0f) {
+		return;
+	}
+
+	// Keep the sub-pixel position, unless the cursor was moved by something else (e.g. a real mouse)
+	if (fl2i(pos_x) != Mouse_x || fl2i(pos_y) != Mouse_y) {
+		pos_x = Mouse_x + 0.5f;
+		pos_y = Mouse_y + 0.5f;
+	}
+
+	// A full deflection crosses the screen's height in about a second
+	const float speed = static_cast<float>(gr_screen.max_h);
+	const float new_x = std::max(0.0f, std::min(pos_x + sx * speed * dt, gr_screen.max_w - 0.01f));
+	const float new_y = std::max(0.0f, std::min(pos_y + sy * speed * dt, gr_screen.max_h - 0.01f));
+
+	float win_x = new_x;
+	float win_y = new_y;
+	gr_render_to_window_pos(win_x, win_y);
+	float win_dx = new_x - pos_x;
+	float win_dy = new_y - pos_y;
+	gr_render_to_window_pos(win_dx, win_dy);
+
+	pos_x = new_x;
+	pos_y = new_y;
+	// Track it now, the event below is handled on the next poll
+	Mouse_x = fl2i(new_x);
+	Mouse_y = fl2i(new_y);
+
+	SDL_Event evt;
+	SDL_zero(evt);
+	evt.type = SDL_EVENT_MOUSE_MOTION;
+	evt.motion.timestamp = SDL_GetTicksNS();
+	evt.motion.windowID = SDL_GetWindowID(os::getSDLMainWindow());
+	evt.motion.which = 0; // not a touch or pen mouse
+	evt.motion.x = win_x;
+	evt.motion.y = win_y;
+	evt.motion.xrel = win_dx;
+	evt.motion.yrel = win_dy;
+	SDL_PushEvent(&evt);
+}
+
+void mouse_recenter_frame()
+{
+	if (!Mouse_recenter || !os_foreground()) {
+		return;
+	}
+
+	auto window = os::getSDLMainWindow();
+	if (window == nullptr) {
+		return;
+	}
+
+	int w, h;
+	SDL_GetWindowSize(window, &w, &h);
+	const float center_x = w / 2.0f;
+	const float center_y = h / 2.0f;
+
+	if (std::fabs(Mouse_window_x - center_x) < 1.0f && std::fabs(Mouse_window_y - center_y) < 1.0f) {
+		return;
+	}
+
+	SDL_WarpMouseInWindow(window, center_x, center_y);
+	Mouse_recenter_x = center_x;
+	Mouse_recenter_y = center_y;
+	Mouse_recenter_warp_pending = true;
 }
 
 void mouse_event(float x, float y, float dx, float dy)

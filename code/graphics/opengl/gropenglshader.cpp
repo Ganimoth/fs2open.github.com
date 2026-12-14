@@ -190,6 +190,15 @@ static SCP_string opengl_shader_get_header(shader_type type_id, int flags, bool 
 	if (!GLAD_GL_EXT_clip_cull_distance) {
 		sflags << "#define SDR_FLAG_SW_CLIP_FALLBACK\n";
 	}
+
+	// On ES a fragment output's location is its color attachment index, and a location the GPU has no draw buffer
+	// for fails to compile. Shaders turn such outputs into plain variables, so their writes are discarded.
+	if (GL_max_draw_buffers <= 4) {
+		sflags << "#define NO_DRAW_BUFFER_4\n";
+	}
+	if (GL_max_draw_buffers <= 5) {
+		sflags << "#define NO_DRAW_BUFFER_5\n";
+	}
 #endif
 
 	sflags << shader_get_shadow_cascade_defines();

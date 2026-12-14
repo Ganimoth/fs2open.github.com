@@ -50,6 +50,7 @@ uint opengl_data_type_size(GLenum data_type);
 
 extern int GL_version;
 extern int GLSL_version;
+extern int GL_max_draw_buffers;
 
 extern int Use_PBOs;
 

@@ -11,6 +11,9 @@
 #include <SDL3/SDL_vulkan.h>
 #include "backends/imgui_impl_sdl3.h"
 #include "backends/imgui_impl_opengl3.h"
+#if defined(USE_OPENGL_ES) && !defined(__ANDROID__)
+#include <glad/glad.h>
+#endif
 
 namespace {
 void setOGLProperties(const os::ViewPortProperties& props)
@@ -414,6 +417,10 @@ std::unique_ptr<os::OpenGLContext> SDLGraphicsOperations::createOpenGLContext(os
 	#ifndef USE_OPENGL_ES
 	ImGui_ImplOpenGL3_Init();
 	#else
+	#if !defined(__ANDROID__)
+	// imgui's GLES3 calls go through glad on Linux, and the renderer only loads glad later in its init
+	gladLoadGLES2Loader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress));
+	#endif
 	ImGui_ImplOpenGL3_Init("#version 300 es");
 	#endif
 

@@ -35,6 +35,7 @@
 #include "graphics/util/UniformBuffer.h"
 #include "graphics/util/UniformBufferManager.h"
 #include "graphics/shadows.h"
+#include "io/cursor.h"
 #include "io/mouse.h"
 #include "mod_table/mod_table.h"
 #include "model/modelrender.h"
@@ -3921,6 +3922,9 @@ void gr_flip(bool execute_scripting)
 	// In VR, the HUD panel takes this for both eyes at once (see hud_vr_end())
 	if (!openxr_in_stereo_frame()) {
 		gr_imgui_draw_overlay();
+
+		// With -software_cursor the cursor is drawn here, on top of everything else
+		io::mouse::CursorManager::drawSoftwareCursor();
 	}
 
 	// IMPORTANT: No rendering may happen after this point until gf_flip()/gr_setup_frame().
@@ -3937,6 +3941,8 @@ void gr_flip(bool execute_scripting)
 	gr_reset_clip();
 
 	mouse_reset_deltas();
+	mouse_recenter_frame();
+	mouse_joystick_frame();
 
 	// Use this opportunity for retiring the uniform buffers
 	uniform_buffer_managers_retire_buffers();

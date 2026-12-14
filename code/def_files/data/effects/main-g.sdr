@@ -104,8 +104,7 @@ in VertexOutput {
 	vec4 texCoord;
 
 #prereplace IF_FLAG_COMPILED MODEL_SDR_FLAG_SHADOWS
-	vec4 shadowUV[NUM_SHADOW_CASCADES];
-	vec4 shadowPos;
+	vec3 shadowUV[NUM_SHADOW_CASCADES]; // xy = shadow map UV, z = depth. The cascade index is rebuilt in main-f.sdr.
 #prereplace ENDIF_FLAG_COMPILED MODEL_SDR_FLAG_SHADOWS
 #ifdef SDR_FLAG_SW_CLIP_FALLBACK
     float vClipDist;
@@ -124,8 +123,7 @@ out VertexOutput {
 	vec4 texCoord;
 
 #prereplace IF_FLAG_COMPILED MODEL_SDR_FLAG_SHADOWS
-	vec4 shadowUV[NUM_SHADOW_CASCADES];
-	vec4 shadowPos;
+	vec3 shadowUV[NUM_SHADOW_CASCADES]; // xy = shadow map UV, z = depth. The cascade index is rebuilt in main-f.sdr.
 #prereplace ENDIF_FLAG_COMPILED MODEL_SDR_FLAG_SHADOWS
 
 #ifdef SDR_FLAG_SW_CLIP_FALLBACK
@@ -176,7 +174,6 @@ out VertexOutput {
                 	for (int s = 0; s < NUM_SHADOW_CASCADES; s++) {
                 		vertOut.shadowUV[s] = vertIn[vert].shadowUV[s];
                 	}
-                	vertOut.shadowPos = vertIn[vert].shadowPos;
                 #prereplace ENDIF_FLAG //MODEL_SDR_FLAG_SHADOWS
 
 				if (use_clip_plane != 0) {

@@ -38,6 +38,14 @@ extern void mouse_get_real_pos(int *mx, int *my);
 
 extern void mouse_set_pos(int xpos,int ypos);
 
+// Fallback when the video driver has no working relative mouse mode: while enabled, mouse_recenter_frame()
+// warps the hidden cursor back to the window center so motion deltas never stop at a window edge
+extern void mouse_set_recenter(bool enable);
+// Called once per frame, after the frame's deltas were reset
+extern void mouse_recenter_frame();
+// Moves the shown cursor with Joy-0's left stick. Called once per frame.
+extern void mouse_joystick_frame();
+
 #define MOUSE_LEFT_BUTTON   (1<<0)
 #define MOUSE_RIGHT_BUTTON  (1<<1)
 #define MOUSE_MIDDLE_BUTTON (1<<2)

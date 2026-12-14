@@ -1,0 +1,628 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 6d43267..9214344 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -3565,6 +3565,11 @@ if(SDL_VIDEO)
+     set(SDL_VIDEO_OPENGL_EGL 1)
+     set(HAVE_OPENGLES TRUE)
+     set(SDL_VIDEO_RENDER_OGL_ES2 1)
++    # Vulkan surfaces, through SDL2 or VK_KHR_display (src/video/sdl2/SDL_sdl2vulkan.c)
++    if(SDL_VULKAN)
++      set(SDL_VIDEO_VULKAN 1)
++      set(HAVE_VULKAN TRUE)
++    endif()
+ 
+     # Mark libSDL3 as an interposer (DF_1_INTERPOSE). When a host process
+     # also has libSDL2 in its global symbol scope — e.g. on muOS where
+@@ -3592,7 +3597,8 @@ if(SDL_GPU)
+     set(SDL_GPU_D3D12 1)
+     set(HAVE_SDL_GPU TRUE)
+   endif()
+-  if(SDL_VIDEO_VULKAN)
++  # The SDL2 backend keeps its GLES GPU driver; Vulkan there is only for applications' own renderers
++  if(SDL_VIDEO_VULKAN AND NOT SDL_SDL2_BACKEND)
+     sdl_glob_sources(
+       "${SDL3_SOURCE_DIR}/src/gpu/vulkan/*.c"
+       "${SDL3_SOURCE_DIR}/src/gpu/vulkan/*.h"
+diff --git a/src/video/SDL_video.c b/src/video/SDL_video.c
+index 199edda..67c67fb 100644
+--- a/src/video/SDL_video.c
++++ b/src/video/SDL_video.c
+@@ -680,6 +680,20 @@ bool SDL_VideoInit(const char *driver_name)
+ 
+             driver_attempt = (driver_attempt_end) ? (driver_attempt_end + 1) : NULL;
+         }
++#ifdef SDL_VIDEO_DRIVER_SDL2
++        /* The driver may have been named for SDL2: SDL3 also reads SDL2's SDL_VIDEODRIVER, which
++         * firmwares set for their SDL2 apps (e.g. "wayland" on ROCKNIX). Such a backend is SDL2's,
++         * which this build reaches through its sdl2 driver, so use that rather than fail. */
++        if (!video) {
++            for (i = 0; bootstrap[i]; ++i) {
++                if (SDL_strcmp(bootstrap[i]->name, "sdl2") == 0) {
++                    SDL_Log("SDL2 backend: video driver '%s' is not part of this SDL3, using its SDL2 backend", driver_name);
++                    video = bootstrap[i]->create();
++                    break;
++                }
++            }
++        }
++#endif
+     } else {
+         for (i = 0; bootstrap[i]; ++i) {
+             video = bootstrap[i]->create();
+diff --git a/src/video/SDL_vulkan_utils.c b/src/video/SDL_vulkan_utils.c
+index 93931a9..63224d5 100644
+--- a/src/video/SDL_vulkan_utils.c
++++ b/src/video/SDL_vulkan_utils.c
+@@ -359,8 +359,12 @@ bool SDL_Vulkan_Display_CreateSurface(void *vkGetInstanceProcAddr_,
+             VkDisplayKHR *planeSupportedDisplays = NULL;
+             uint32_t j;
+ 
+-            // Check if plane is attached to a display, if not, continue.
+-            if (displayPlaneProperties[i].currentDisplay == VK_NULL_HANDLE) {
++            /* Skip a plane that shows another display. A plane that shows none is fine as long as it
++             * supports ours (checked below): Mesa's VK_KHR_display (e.g. the malisx2 driver) only
++             * reports a plane's display once it has set the mode itself, so before the first surface
++             * every plane is unattached. */
++            if (displayPlaneProperties[i].currentDisplay != VK_NULL_HANDLE &&
++                displayPlaneProperties[i].currentDisplay != display) {
+                 continue;
+             }
+ 
+diff --git a/src/video/sdl2/SDL_sdl2opengles.c b/src/video/sdl2/SDL_sdl2opengles.c
+index b544f7d..121627e 100644
+--- a/src/video/sdl2/SDL_sdl2opengles.c
++++ b/src/video/sdl2/SDL_sdl2opengles.c
+@@ -97,6 +97,7 @@ SDL_GLContext SDL2_GLES_CreateContext(SDL_VideoDevice *_this, SDL_Window *window
+                 return NULL;
+             }
+             data->sdl2_window_id = SDL2_GetWindowID ? SDL2_GetWindowID(data->sdl2_window) : old_id;
++            SDL2_ApplyCursorHiding();
+         }
+     }
+ 
+diff --git a/src/video/sdl2/SDL_sdl2video.c b/src/video/sdl2/SDL_sdl2video.c
+index 5afbdd6..3142463 100644
+--- a/src/video/sdl2/SDL_sdl2video.c
++++ b/src/video/sdl2/SDL_sdl2video.c
+@@ -12,6 +12,7 @@
+ #include "SDL_sdl2opengles.h"
+ #include "SDL_sdl2framebuffer.h"
+ #include "SDL_sdl2mouse.h"
++#include "SDL_sdl2vulkan.h"
+ 
+ #include <dlfcn.h>
+ #include <stdlib.h>  /* for getenv() */
+@@ -49,6 +50,7 @@ void (*SDL2_SetWindowGrab)(void *window, int grabbed) = NULL;
+ void (*SDL2_SetWindowBordered)(void *window, int bordered) = NULL;
+ void (*SDL2_SetWindowResizable)(void *window, int resizable) = NULL;
+ Uint32 (*SDL2_GetWindowFlags)(void *window) = NULL;
++int (*SDL2_ShowCursor)(int toggle) = NULL;
+ 
+ int (*SDL2_GL_SetAttribute)(int attr, int value) = NULL;
+ int (*SDL2_GL_GetAttribute)(int attr, int *value) = NULL;
+@@ -61,6 +63,14 @@ int (*SDL2_GL_GetSwapInterval)(void) = NULL;
+ void *(*SDL2_GL_GetProcAddress)(const char *proc) = NULL;
+ void (*SDL2_GL_GetDrawableSize)(void *window, int *w, int *h) = NULL;
+ 
++#ifdef SDL_VIDEO_VULKAN
++int (*SDL2_Vulkan_LoadLibrary)(const char *path) = NULL;
++void *(*SDL2_Vulkan_GetVkGetInstanceProcAddr)(void) = NULL;
++void (*SDL2_Vulkan_UnloadLibrary)(void) = NULL;
++int (*SDL2_Vulkan_GetInstanceExtensions)(void *window, unsigned int *count, const char **names) = NULL;
++int (*SDL2_Vulkan_CreateSurface)(void *window, VkInstance instance, VkSurfaceKHR *surface) = NULL;
++#endif
++
+ int (*SDL2_PollEvent)(SDL2_Event *event) = NULL;
+ void (*SDL2_PumpEvents)(void) = NULL;
+ 
+@@ -132,6 +142,7 @@ bool SDL2_LoadLibrary(void)
+     LOAD_SDL2_SYM(SDL2_SetWindowBordered, SDL_SetWindowBordered);
+     LOAD_SDL2_SYM(SDL2_SetWindowResizable, SDL_SetWindowResizable);
+     LOAD_SDL2_SYM(SDL2_GetWindowFlags, SDL_GetWindowFlags);
++    LOAD_SDL2_SYM(SDL2_ShowCursor, SDL_ShowCursor);
+ 
+     /* GL */
+     LOAD_SDL2_SYM(SDL2_GL_SetAttribute, SDL_GL_SetAttribute);
+@@ -145,6 +156,15 @@ bool SDL2_LoadLibrary(void)
+     LOAD_SDL2_SYM(SDL2_GL_GetProcAddress, SDL_GL_GetProcAddress);
+     LOAD_SDL2_SYM(SDL2_GL_GetDrawableSize, SDL_GL_GetDrawableSize);
+ 
++#ifdef SDL_VIDEO_VULKAN
++    /* Vulkan (SDL2 builds without Vulkan support still export these, they just fail) */
++    LOAD_SDL2_SYM(SDL2_Vulkan_LoadLibrary, SDL_Vulkan_LoadLibrary);
++    LOAD_SDL2_SYM(SDL2_Vulkan_GetVkGetInstanceProcAddr, SDL_Vulkan_GetVkGetInstanceProcAddr);
++    LOAD_SDL2_SYM(SDL2_Vulkan_UnloadLibrary, SDL_Vulkan_UnloadLibrary);
++    LOAD_SDL2_SYM(SDL2_Vulkan_GetInstanceExtensions, SDL_Vulkan_GetInstanceExtensions);
++    LOAD_SDL2_SYM(SDL2_Vulkan_CreateSurface, SDL_Vulkan_CreateSurface);
++#endif
++
+     /* Events */
+     LOAD_SDL2_SYM(SDL2_PollEvent, SDL_PollEvent);
+     LOAD_SDL2_SYM(SDL2_PumpEvents, SDL_PumpEvents);
+@@ -161,6 +181,19 @@ bool SDL2_LoadLibrary(void)
+     return true;
+ }
+ 
++/* SDL3SHIM_HIDE_CURSOR=1: hide SDL2's own cursor. Without SDL3SHIM_ENABLE_MOUSE the application's
++ * cursor calls stay in SDL3, so SDL2 keeps showing its default cursor, which a compositor (e.g. sway on
++ * ROCKNIX) puts over the window whenever pointer events arrive. For applications that draw their own
++ * cursor; nothing else about the mouse changes. SDL2's cursor visibility is global, but some video
++ * drivers only apply it to windows that exist, so this runs after every SDL2 window is created. */
++void SDL2_ApplyCursorHiding(void)
++{
++    const char *hide = getenv("SDL3SHIM_HIDE_CURSOR");
++    if (hide && hide[0] && hide[0] != '0' && SDL2_ShowCursor) {
++        SDL2_ShowCursor(0);
++    }
++}
++
+ void SDL2_UnloadLibrary(void)
+ {
+     if (sdl2_handle) {
+@@ -227,6 +260,15 @@ static SDL_VideoDevice *SDL2_CreateDevice(void)
+     device->GL_SwapWindow = SDL2_GLES_SwapWindow;
+     device->GL_DestroyContext = SDL2_GLES_DestroyContext;
+ 
++#ifdef SDL_VIDEO_VULKAN
++    /* Vulkan */
++    device->Vulkan_LoadLibrary = SDL2_Vulkan_LoadLibrary_Impl;
++    device->Vulkan_UnloadLibrary = SDL2_Vulkan_UnloadLibrary_Impl;
++    device->Vulkan_GetInstanceExtensions = SDL2_Vulkan_GetInstanceExtensions_Impl;
++    device->Vulkan_CreateSurface = SDL2_Vulkan_CreateSurface_Impl;
++    device->Vulkan_DestroySurface = SDL2_Vulkan_DestroySurface_Impl;
++#endif
++
+     /* Framebuffer */
+     device->CreateWindowFramebuffer = SDL2_CreateWindowFramebuffer;
+     device->UpdateWindowFramebuffer = SDL2_UpdateWindowFramebuffer;
+diff --git a/src/video/sdl2/SDL_sdl2video.h b/src/video/sdl2/SDL_sdl2video.h
+index ec9af4a..c8f2cf9 100644
+--- a/src/video/sdl2/SDL_sdl2video.h
++++ b/src/video/sdl2/SDL_sdl2video.h
+@@ -207,6 +207,10 @@ extern void (*SDL2_SetWindowGrab)(void *window, int grabbed);
+ extern void (*SDL2_SetWindowBordered)(void *window, int bordered);
+ extern void (*SDL2_SetWindowResizable)(void *window, int resizable);
+ extern Uint32 (*SDL2_GetWindowFlags)(void *window);
++extern int (*SDL2_ShowCursor)(int toggle);
++
++/* Hides SDL2's cursor when SDL3SHIM_HIDE_CURSOR=1; called after each SDL2 window is created */
++extern void SDL2_ApplyCursorHiding(void);
+ 
+ /* GL context */
+ extern int (*SDL2_GL_SetAttribute)(int attr, int value);
+@@ -220,6 +224,16 @@ extern int (*SDL2_GL_GetSwapInterval)(void);
+ extern void *(*SDL2_GL_GetProcAddress)(const char *proc);
+ extern void (*SDL2_GL_GetDrawableSize)(void *window, int *w, int *h);
+ 
++/* Vulkan */
++#ifdef SDL_VIDEO_VULKAN
++#include "../SDL_vulkan_internal.h"
++extern int (*SDL2_Vulkan_LoadLibrary)(const char *path);
++extern void *(*SDL2_Vulkan_GetVkGetInstanceProcAddr)(void);
++extern void (*SDL2_Vulkan_UnloadLibrary)(void);
++extern int (*SDL2_Vulkan_GetInstanceExtensions)(void *window, unsigned int *count, const char **names);
++extern int (*SDL2_Vulkan_CreateSurface)(void *window, VkInstance instance, VkSurfaceKHR *surface);
++#endif
++
+ /* Events */
+ extern int (*SDL2_PollEvent)(SDL2_Event *event);
+ extern void (*SDL2_PumpEvents)(void);
+diff --git a/src/video/sdl2/SDL_sdl2window.c b/src/video/sdl2/SDL_sdl2window.c
+index 01deb65..a07d725 100644
+--- a/src/video/sdl2/SDL_sdl2window.c
++++ b/src/video/sdl2/SDL_sdl2window.c
+@@ -9,6 +9,7 @@
+ #include "../../events/SDL_windowevents_c.h"
+ #include "SDL_sdl2video.h"
+ #include "SDL_sdl2window.h"
++#include "SDL_sdl2vulkan.h"
+ 
+ /* SDL2 window position constants */
+ #define SDL2_WINDOWPOS_CENTERED  0x2FFF0000
+@@ -30,6 +31,12 @@ bool SDL2_CreateSDLWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
+     if (window->flags & SDL_WINDOW_OPENGL) {
+         sdl2_flags |= SDL2_WINDOW_OPENGL;
+     }
++#ifdef SDL_VIDEO_VULKAN
++    /* Only when SDL2 makes the surfaces: SDL2 builds without Vulkan support refuse such windows */
++    if ((window->flags & SDL_WINDOW_VULKAN) && SDL2_Vulkan_UsesSDL2()) {
++        sdl2_flags |= 0x10000000; /* SDL2_WINDOW_VULKAN */
++    }
++#endif
+     if (window->flags & SDL_WINDOW_BORDERLESS) {
+         sdl2_flags |= SDL2_WINDOW_BORDERLESS;
+     }
+@@ -68,6 +75,14 @@ bool SDL2_CreateSDLWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Proper
+     }
+ 
+     data->sdl2_window_id = SDL2_GetWindowID ? SDL2_GetWindowID(data->sdl2_window) : 0;
++    SDL2_ApplyCursorHiding();
++
++#ifdef SDL_VIDEO_VULKAN
++    /* SDL2 may have taken DRM master again while setting up its window */
++    if (window->flags & SDL_WINDOW_VULKAN) {
++        SDL2_Vulkan_ReleaseDisplay();
++    }
++#endif
+ 
+     return true;
+ }
+diff --git a/src/video/sdl2/SDL_sdl2vulkan.c b/src/video/sdl2/SDL_sdl2vulkan.c
+new file mode 100644
+index 0000000..30dad15
+--- /dev/null
++++ b/src/video/sdl2/SDL_sdl2vulkan.c
+@@ -0,0 +1,338 @@
++/*
++  SDL2 backend - Vulkan support
++
++  Two ways to get a Vulkan surface, picked when the Vulkan library is loaded:
++
++  - "sdl2": forward to the host SDL2's Vulkan functions. Works when that SDL2 was built with Vulkan
++    support for its video driver (e.g. KMSDRM). The SDL2 window is then created with SDL2_WINDOW_VULKAN.
++  - "display": load the Vulkan loader ourselves and present directly to the display with VK_KHR_display,
++    for host SDL2 builds without Vulkan support (e.g. fbdev/Mali drivers). SDL2 still provides input.
++
++  SDL3SHIM_VULKAN=sdl2|display forces one of them; by default "sdl2" is tried first.
++  With "display", SDL_VULKAN_DISPLAY selects the display index, as with SDL3's KMSDRM driver.
++*/
++#include "SDL_internal.h"
++
++#if defined(SDL_VIDEO_DRIVER_SDL2) && defined(SDL_VIDEO_VULKAN)
++
++#include "../SDL_vulkan_internal.h"
++#include "SDL_sdl2video.h"
++#include "SDL_sdl2vulkan.h"
++
++#include <dirent.h>
++#include <stdlib.h> /* getenv() */
++#include <sys/ioctl.h>
++#include <unistd.h>
++
++#define SDL2_WINDOW_VULKAN 0x10000000
++#define SDL2_WINDOWPOS_CENTERED 0x2FFF0000
++
++#define DEFAULT_VULKAN_LOADER "libvulkan.so.1"
++
++typedef enum
++{
++    SDL2_VULKAN_NONE,
++    SDL2_VULKAN_SDL2,
++    SDL2_VULKAN_DISPLAY
++} SDL2_VulkanMode;
++
++static SDL2_VulkanMode vulkan_mode = SDL2_VULKAN_NONE;
++
++/* Instance extensions reported by SDL2, kept so the returned list stays valid */
++#define MAX_SDL2_EXTENSIONS 16
++static const char *sdl2_extensions[MAX_SDL2_EXTENSIONS];
++static Uint32 sdl2_extension_count = 0;
++
++/*
++ * DRM master. A KMSDRM SDL2 opens the display node at video init and, as its first opener, holds DRM
++ * master on it. VK_KHR_display needs master on the Vulkan driver's own fd to set the mode, and SDL2
++ * only drops it for windows of its own Vulkan (which such an SDL2 may lack). So in "display" mode we
++ * drop it on SDL2's fds: the DRM card nodes open when the Vulkan library is loaded, before any
++ * Vulkan instance (and so before the driver's own fds) can exist.
++ */
++#define SDL2_DRM_IOCTL_DROP_MASTER _IO('d', 0x1f)
++#define MAX_SDL2_DRM_FDS 8
++static int sdl2_drm_fds[MAX_SDL2_DRM_FDS];
++static int sdl2_drm_fd_count = 0;
++
++static bool SDL2_Vulkan_IsDRMCard(int fd)
++{
++    char link[64], target[256];
++    SDL_snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
++    const ssize_t len = readlink(link, target, sizeof(target) - 1);
++    if (len <= 0) {
++        return false;
++    }
++    target[len] = '\0';
++    return SDL_strncmp(target, "/dev/dri/card", 13) == 0;
++}
++
++static void SDL2_Vulkan_FindSDL2DRMFds(void)
++{
++    sdl2_drm_fd_count = 0;
++    DIR *dir = opendir("/proc/self/fd");
++    if (!dir) {
++        return;
++    }
++    struct dirent *entry;
++    while ((entry = readdir(dir)) != NULL && sdl2_drm_fd_count < MAX_SDL2_DRM_FDS) {
++        const int fd = SDL_atoi(entry->d_name);
++        if (entry->d_name[0] != '.' && fd != dirfd(dir) && SDL2_Vulkan_IsDRMCard(fd)) {
++            sdl2_drm_fds[sdl2_drm_fd_count++] = fd;
++        }
++    }
++    closedir(dir);
++}
++
++void SDL2_Vulkan_ReleaseDisplay(void)
++{
++    if (vulkan_mode != SDL2_VULKAN_DISPLAY) {
++        return;
++    }
++    for (int i = 0; i < sdl2_drm_fd_count; i++) {
++        /* Only fds that still are DRM nodes: a closed one's number may have been reused */
++        if (SDL2_Vulkan_IsDRMCard(sdl2_drm_fds[i]) && ioctl(sdl2_drm_fds[i], SDL2_DRM_IOCTL_DROP_MASTER, 0) == 0) {
++            SDL_Log("SDL2 backend: released DRM master on SDL2's display fd %d for the Vulkan driver", sdl2_drm_fds[i]);
++        }
++    }
++}
++
++bool SDL2_Vulkan_UsesSDL2(void)
++{
++    return vulkan_mode == SDL2_VULKAN_SDL2;
++}
++
++static bool SDL2_Vulkan_SetLoaderFunctions(SDL_VideoDevice *_this, SDL_FunctionPointer vkGetInstanceProcAddr)
++{
++    _this->vulkan_config.vkGetInstanceProcAddr = vkGetInstanceProcAddr;
++    if (!vkGetInstanceProcAddr) {
++        return SDL_SetError("Failed to find vkGetInstanceProcAddr in the Vulkan loader");
++    }
++
++    _this->vulkan_config.vkEnumerateInstanceExtensionProperties =
++        (SDL_FunctionPointer)((PFN_vkGetInstanceProcAddr)vkGetInstanceProcAddr)(
++            VK_NULL_HANDLE, "vkEnumerateInstanceExtensionProperties");
++    if (!_this->vulkan_config.vkEnumerateInstanceExtensionProperties) {
++        return SDL_SetError("Failed to find vkEnumerateInstanceExtensionProperties in the Vulkan loader");
++    }
++    return true;
++}
++
++static bool SDL2_Vulkan_LoadThroughSDL2(SDL_VideoDevice *_this, const char *path)
++{
++    if (!SDL2_Vulkan_LoadLibrary || !SDL2_Vulkan_GetVkGetInstanceProcAddr || !SDL2_Vulkan_UnloadLibrary ||
++        !SDL2_Vulkan_GetInstanceExtensions || !SDL2_Vulkan_CreateSurface) {
++        return SDL_SetError("The host SDL2 has no Vulkan functions");
++    }
++
++    if (SDL2_Vulkan_LoadLibrary(path) != 0) {
++        return SDL_SetError("SDL2 could not load Vulkan: %s", SDL2_GetError ? SDL2_GetError() : "unknown");
++    }
++
++    if (!SDL2_Vulkan_SetLoaderFunctions(_this, (SDL_FunctionPointer)SDL2_Vulkan_GetVkGetInstanceProcAddr())) {
++        SDL2_Vulkan_UnloadLibrary();
++        return false;
++    }
++
++    /* SDL2 accepts a NULL window here; the list only depends on its video driver */
++    unsigned int count = 0;
++    if (!SDL2_Vulkan_GetInstanceExtensions(NULL, &count, NULL) || count > MAX_SDL2_EXTENSIONS ||
++        !SDL2_Vulkan_GetInstanceExtensions(NULL, &count, sdl2_extensions)) {
++        const char *error = SDL2_GetError ? SDL2_GetError() : "unknown";
++        SDL2_Vulkan_UnloadLibrary();
++        return SDL_SetError("SDL2 has no Vulkan instance extensions: %s", error);
++    }
++    sdl2_extension_count = count;
++
++    return true;
++}
++
++static bool SDL2_Vulkan_LoadForDisplay(SDL_VideoDevice *_this, const char *path)
++{
++    if (!path) {
++        path = SDL_GetHint(SDL_HINT_VULKAN_LIBRARY);
++    }
++    if (!path) {
++        path = DEFAULT_VULKAN_LOADER;
++    }
++
++    _this->vulkan_config.loader_handle = SDL_LoadObject(path);
++    if (!_this->vulkan_config.loader_handle) {
++        return false;
++    }
++
++    if (!SDL2_Vulkan_SetLoaderFunctions(_this, SDL_LoadFunction(_this->vulkan_config.loader_handle, "vkGetInstanceProcAddr"))) {
++        goto fail;
++    }
++
++    Uint32 extension_count = 0;
++    VkExtensionProperties *extensions = SDL_Vulkan_CreateInstanceExtensionsList(
++        (PFN_vkEnumerateInstanceExtensionProperties)_this->vulkan_config.vkEnumerateInstanceExtensionProperties,
++        &extension_count);
++    if (!extensions) {
++        goto fail;
++    }
++
++    bool has_surface = false;
++    bool has_display = false;
++    for (Uint32 i = 0; i < extension_count; i++) {
++        if (SDL_strcmp(VK_KHR_SURFACE_EXTENSION_NAME, extensions[i].extensionName) == 0) {
++            has_surface = true;
++        } else if (SDL_strcmp(VK_KHR_DISPLAY_EXTENSION_NAME, extensions[i].extensionName) == 0) {
++            has_display = true;
++        }
++    }
++    SDL_free(extensions);
++
++    if (!has_surface) {
++        SDL_SetError("Installed Vulkan doesn't implement the " VK_KHR_SURFACE_EXTENSION_NAME " extension");
++        goto fail;
++    }
++    if (!has_display) {
++        SDL_SetError("Installed Vulkan doesn't implement the " VK_KHR_DISPLAY_EXTENSION_NAME " extension");
++        goto fail;
++    }
++
++    SDL_strlcpy(_this->vulkan_config.loader_path, path, SDL_arraysize(_this->vulkan_config.loader_path));
++    return true;
++
++fail:
++    SDL_UnloadObject(_this->vulkan_config.loader_handle);
++    _this->vulkan_config.loader_handle = NULL;
++    return false;
++}
++
++bool SDL2_Vulkan_LoadLibrary_Impl(SDL_VideoDevice *_this, const char *path)
++{
++    if (vulkan_mode != SDL2_VULKAN_NONE) {
++        return SDL_SetError("Vulkan already loaded");
++    }
++
++    const char *forced = getenv("SDL3SHIM_VULKAN");
++    const bool allow_sdl2 = !forced || SDL_strcasecmp(forced, "display") != 0;
++    const bool allow_display = !forced || SDL_strcasecmp(forced, "sdl2") != 0;
++
++    if (allow_sdl2) {
++        if (SDL2_Vulkan_LoadThroughSDL2(_this, path)) {
++            SDL_Log("SDL2 backend: Vulkan surfaces come from SDL2");
++            vulkan_mode = SDL2_VULKAN_SDL2;
++            return true;
++        }
++        if (!allow_display) {
++            return false;
++        }
++        SDL_Log("SDL2 backend: %s; presenting through VK_KHR_display instead", SDL_GetError());
++    }
++
++    if (!SDL2_Vulkan_LoadForDisplay(_this, path)) {
++        return false;
++    }
++    SDL_Log("SDL2 backend: Vulkan surfaces come from VK_KHR_display");
++    vulkan_mode = SDL2_VULKAN_DISPLAY;
++    SDL2_Vulkan_FindSDL2DRMFds();
++    SDL2_Vulkan_ReleaseDisplay();
++    return true;
++}
++
++void SDL2_Vulkan_UnloadLibrary_Impl(SDL_VideoDevice *_this)
++{
++    if (vulkan_mode == SDL2_VULKAN_SDL2) {
++        SDL2_Vulkan_UnloadLibrary();
++        sdl2_extension_count = 0;
++    } else if (vulkan_mode == SDL2_VULKAN_DISPLAY && _this->vulkan_config.loader_handle) {
++        SDL_UnloadObject(_this->vulkan_config.loader_handle);
++        _this->vulkan_config.loader_handle = NULL;
++    }
++    vulkan_mode = SDL2_VULKAN_NONE;
++    sdl2_drm_fd_count = 0;
++}
++
++char const * const *SDL2_Vulkan_GetInstanceExtensions_Impl(SDL_VideoDevice *_this, Uint32 *count)
++{
++    static const char *const display_extensions[] = {
++        VK_KHR_SURFACE_EXTENSION_NAME,
++        VK_KHR_DISPLAY_EXTENSION_NAME,
++    };
++
++    if (vulkan_mode == SDL2_VULKAN_SDL2) {
++        if (count) {
++            *count = sdl2_extension_count;
++        }
++        return sdl2_extensions;
++    }
++
++    if (count) {
++        *count = SDL_arraysize(display_extensions);
++    }
++    return display_extensions;
++}
++
++/* SDL2 only makes Vulkan surfaces for windows created with SDL2_WINDOW_VULKAN */
++static bool SDL2_Vulkan_EnsureVulkanWindow(SDL_Window *window, SDL_WindowData *data)
++{
++    if (!SDL2_GetWindowFlags || (SDL2_GetWindowFlags(data->sdl2_window) & SDL2_WINDOW_VULKAN)) {
++        return true;
++    }
++
++    int w = 0, h = 0;
++    if (SDL2_GetWindowSize) {
++        SDL2_GetWindowSize(data->sdl2_window, &w, &h);
++    }
++    Uint32 sdl2_flags = SDL2_GetWindowFlags(data->sdl2_window) & ~SDL2_WINDOW_OPENGL;
++
++    if (data->sdl2_gl_context && SDL2_GL_DeleteContext) {
++        SDL2_GL_DeleteContext(data->sdl2_gl_context);
++        data->sdl2_gl_context = NULL;
++    }
++    SDL2_DestroyWindow(data->sdl2_window);
++
++    data->sdl2_window = SDL2_CreateWindow(window->title ? window->title : "",
++                                          SDL2_WINDOWPOS_CENTERED, SDL2_WINDOWPOS_CENTERED,
++                                          w > 0 ? w : window->w, h > 0 ? h : window->h,
++                                          sdl2_flags | SDL2_WINDOW_VULKAN);
++    if (!data->sdl2_window) {
++        return SDL_SetError("Failed to recreate SDL2 window with VULKAN: %s",
++                            SDL2_GetError ? SDL2_GetError() : "unknown");
++    }
++    if (SDL2_GetWindowID) {
++        data->sdl2_window_id = SDL2_GetWindowID(data->sdl2_window);
++    }
++    SDL2_ApplyCursorHiding();
++    return true;
++}
++
++bool SDL2_Vulkan_CreateSurface_Impl(SDL_VideoDevice *_this, SDL_Window *window, VkInstance instance,
++                                    const struct VkAllocationCallbacks *allocator, VkSurfaceKHR *surface)
++{
++    if (!_this->vulkan_config.vkGetInstanceProcAddr) {
++        return SDL_SetError("Vulkan is not loaded");
++    }
++
++    if (vulkan_mode == SDL2_VULKAN_DISPLAY) {
++        return SDL_Vulkan_Display_CreateSurface(_this->vulkan_config.vkGetInstanceProcAddr, instance, allocator, surface);
++    }
++
++    /* SDL2 takes no allocator; the surface is then destroyed with the default one as well */
++    SDL_WindowData *data = window->internal;
++    if (!data || !data->sdl2_window) {
++        return SDL_SetError("No SDL2 window for Vulkan surface creation");
++    }
++    if (!SDL2_Vulkan_EnsureVulkanWindow(window, data)) {
++        return false;
++    }
++    if (!SDL2_Vulkan_CreateSurface(data->sdl2_window, instance, surface)) {
++        return SDL_SetError("SDL2_Vulkan_CreateSurface failed: %s", SDL2_GetError ? SDL2_GetError() : "unknown");
++    }
++    return true;
++}
++
++void SDL2_Vulkan_DestroySurface_Impl(SDL_VideoDevice *_this, VkInstance instance, VkSurfaceKHR surface,
++                                     const struct VkAllocationCallbacks *allocator)
++{
++    if (_this->vulkan_config.vkGetInstanceProcAddr) {
++        SDL_Vulkan_DestroySurface_Internal(_this->vulkan_config.vkGetInstanceProcAddr, instance, surface,
++                                           vulkan_mode == SDL2_VULKAN_SDL2 ? NULL : allocator);
++    }
++}
++
++#endif /* SDL_VIDEO_DRIVER_SDL2 && SDL_VIDEO_VULKAN */
+diff --git a/src/video/sdl2/SDL_sdl2vulkan.h b/src/video/sdl2/SDL_sdl2vulkan.h
+new file mode 100644
+index 0000000..ca2b136
+--- /dev/null
++++ b/src/video/sdl2/SDL_sdl2vulkan.h
+@@ -0,0 +1,29 @@
++/*
++  SDL2 backend - Vulkan support
++*/
++#ifndef SDL_sdl2vulkan_h
++#define SDL_sdl2vulkan_h
++
++#include "SDL_internal.h"
++
++#if defined(SDL_VIDEO_DRIVER_SDL2) && defined(SDL_VIDEO_VULKAN)
++
++#include "../SDL_sysvideo.h"
++
++/* True while Vulkan surfaces come from SDL2 (the SDL2 window then needs SDL2_WINDOW_VULKAN) */
++extern bool SDL2_Vulkan_UsesSDL2(void);
++
++/* In "display" mode: drops DRM master on SDL2's display fds so the Vulkan driver can take the display */
++extern void SDL2_Vulkan_ReleaseDisplay(void);
++
++extern bool SDL2_Vulkan_LoadLibrary_Impl(SDL_VideoDevice *_this, const char *path);
++extern void SDL2_Vulkan_UnloadLibrary_Impl(SDL_VideoDevice *_this);
++extern char const * const *SDL2_Vulkan_GetInstanceExtensions_Impl(SDL_VideoDevice *_this, Uint32 *count);
++extern bool SDL2_Vulkan_CreateSurface_Impl(SDL_VideoDevice *_this, SDL_Window *window, VkInstance instance,
++                                           const struct VkAllocationCallbacks *allocator, VkSurfaceKHR *surface);
++extern void SDL2_Vulkan_DestroySurface_Impl(SDL_VideoDevice *_this, VkInstance instance, VkSurfaceKHR surface,
++                                            const struct VkAllocationCallbacks *allocator);
++
++#endif
++
++#endif /* SDL_sdl2vulkan_h */

@@ -310,6 +310,11 @@ int Vulkan_saved_screen_id = -1;
 
 int vulkan_save_screen()
 {
+#ifdef USE_OPENGL_ES
+	// Handheld builds (GLES) show popups over plain black: without a saved screen, restoring clears instead
+	return -1;
+#endif
+
 	if (Vulkan_saved_screen) {
 		// Already have a saved screen
 		return -1;

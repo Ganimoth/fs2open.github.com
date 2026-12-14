@@ -119,7 +119,11 @@ layout(location = 0) out vec4 fragOut0;
 layout(location = 1) out vec4 fragOut1;
 layout(location = 2) out vec4 fragOut2;
 layout(location = 3) out vec4 fragOut3;
+#ifdef NO_DRAW_BUFFER_4
+vec4 fragOut4; // The GPU has no draw buffer for location 4 (GLES), so this write is discarded
+#else
 layout(location = 4) out vec4 fragOut4;
+#endif
 
 #ifdef VULKAN
 layout(set = 1, binding = 1) uniform sampler2DArray materialTextures[16];
@@ -148,8 +152,7 @@ layout(location = 0) in VertexOutput {
 	vec4 velocityPrevClip;
 
 #prereplace IF_FLAG_COMPILED MODEL_SDR_FLAG_SHADOWS
-	vec4 shadowUV[NUM_SHADOW_CASCADES];
-	vec4 shadowPos;
+	vec3 shadowUV[NUM_SHADOW_CASCADES]; // xy = shadow map UV, z = depth. The cascade index is rebuilt in main-f.sdr.
 #prereplace ENDIF_FLAG_COMPILED MODEL_SDR_FLAG_SHADOWS
 
 #ifdef SDR_FLAG_SW_CLIP_FALLBACK
@@ -195,8 +198,7 @@ in VertexOutput {
 	vec4 texCoord;
 
 #prereplace IF_FLAG_COMPILED MODEL_SDR_FLAG_SHADOWS
-	vec4 shadowUV[NUM_SHADOW_CASCADES];
-	vec4 shadowPos;
+	vec3 shadowUV[NUM_SHADOW_CASCADES]; // xy = shadow map UV, z = depth. The cascade index is rebuilt in main-f.sdr.
 #prereplace ENDIF_FLAG_COMPILED MODEL_SDR_FLAG_SHADOWS
 #ifdef SDR_FLAG_SW_CLIP_FALLBACK
     float vClipDist;
@@ -441,7 +443,12 @@ void main()
 			// up to MAX_RT_SHADOW_LIGHTS) inside CalculateLighting()'s loop instead --
 			// this single shared `shadow` value only matters for the CSM fallback below.
 			#ifndef MODEL_SDR_FLAG_RT_SHADOWS
-				shadow = getShadowValue(shadow_map, shadow_map_raw, -vertIn.position.z, vertIn.shadowUV, cascade_distances, smoothness_factors, penumbra_scale, cascade_offset, cascade_count);
+				// Rebuild the full shadow coordinates: the cascade index (.z) isn't passed from the vertex shader
+				vec4 shadowUV[NUM_SHADOW_CASCADES];
+				for (int c = 0; c < NUM_SHADOW_CASCADES; c++) {
+					shadowUV[c] = vec4(vertIn.shadowUV[c].xy, float(c), vertIn.shadowUV[c].z);
+				}
+				shadow = getShadowValue(shadow_map, shadow_map_raw, -vertIn.position.z, shadowUV, cascade_distances, smoothness_factors, penumbra_scale, cascade_offset, cascade_count);
 			#endif
 			#prereplace ENDIF_FLAG //MODEL_SDR_FLAG_SHADOWS
 			baseColor.rgb = CalculateLighting(normal, baseColor.rgb, specColor.rgb, glossData, fresnelFactor, shadow, aoFactors.x);

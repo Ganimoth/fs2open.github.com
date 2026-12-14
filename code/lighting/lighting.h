@@ -128,6 +128,9 @@ extern int light_find_for_sun(int sun_index);
 
 bool light_compare_by_type(const light &a, const light &b);
 
+// Set by a renderer that can't do deferred lighting on this GPU; it overrides the option and command line
+extern bool Deferred_lighting_unsupported;
+
 bool light_deferred_enabled();
 
 bool light_deferredcockpit_enabled();

@@ -23,6 +23,8 @@ namespace io
 
 			int mBitmapHandle; //!< The bitmap of this cursor
 
+			int mNumFrames = 1; //!< The number of bitmap frames; there are no SDL cursors with -software_cursor
+
 			UI_TIMESTAMP mBeginTimeStamp; //!< The UI timestamp when the animation was started, unused when not animated
 			size_t mLastFrame; //!< The last frame which was set
 			
@@ -79,6 +81,16 @@ namespace io
 			 * @brief Query the cursors bitmap handle for bmpman
 			 */
 			int getBitmapHandle();
+
+			/**
+			 * @brief Sets how many bitmap frames the cursor has
+			 */
+			void setNumFrames(int numFrames) { mNumFrames = numFrames; }
+
+			/**
+			 * @brief The bitmap handle of the animation frame to show now
+			 */
+			int getCurrentFrameBitmap();
 		};
 
 		/**
@@ -183,6 +195,12 @@ namespace io
 			 * This is needed for animated cursors
 			 */
 			static void doFrame();
+
+			/**
+			 * @brief Draws the cursor with the renderer when -software_cursor is set
+			 * For video drivers without cursor support (KMSDRM, SDL2-backed SDL3). Call it last before the flip.
+			 */
+			static void drawSoftwareCursor();
 
 			/**
 			 * @brief Releases cursor resources

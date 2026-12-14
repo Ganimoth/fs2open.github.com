@@ -5,6 +5,7 @@
 #include "cmdline/cmdline.h"
 #include "bmpman/bmpman.h"
 #include "io/cursor.h"
+#include "io/mouse.h"
 #include "io/timer.h"
 #include "gamesequence/gamesequence.h"
 #include "popup/popup.h"
@@ -45,12 +46,17 @@ namespace
 	}
 
 	void setRelativeMouseMode(bool grab) {
-		if (Cmdline_nograb) {
-			// Never grab the mouse if this is enabled
-			SDL_SetWindowRelativeMouseMode(os::getSDLMainWindow(), false);
-		} else {
-			SDL_SetWindowRelativeMouseMode(os::getSDLMainWindow(), grab);
-		}
+		auto window = os::getSDLMainWindow();
+
+		// Never grab the mouse if -nograb is set
+		const bool relative = grab && !Cmdline_nograb;
+
+		// -mouse_recenter replaces SDL's relative mode, which doesn't work with some video drivers
+		// (KMSDRM, SDL2-backed SDL3) and leaves the hidden cursor stuck at the window edge
+		const bool recenter = relative && Cmdline_mouse_recenter;
+
+		SDL_SetWindowRelativeMouseMode(window, relative && !recenter);
+		mouse_set_recenter(recenter);
 	}
 	
 	void changeMouseStatus(bool show, bool grab)
@@ -59,7 +65,12 @@ namespace
 		{
 			// If shown don't grab the mouse
 			setRelativeMouseMode(false);
-			SDL_ShowCursor();
+			if (Cmdline_software_cursor) {
+				// The renderer draws the cursor, so keep the system one hidden
+				SDL_HideCursor();
+			} else {
+				SDL_ShowCursor();
+			}
 		}
 		else
 		{
@@ -95,6 +106,7 @@ namespace io
 			std::swap(this->mAnimationFrames, other.mAnimationFrames);
 			
 			this->mBitmapHandle = std::exchange(other.mBitmapHandle, -1);
+			this->mNumFrames = std::exchange(other.mNumFrames, 1);
 			this->mBeginTimeStamp = std::exchange(other.mBeginTimeStamp, UI_TIMESTAMP::invalid());
 			this->mLastFrame = std::exchange(other.mLastFrame, static_cast<size_t>(-1));
 
@@ -124,13 +136,13 @@ namespace io
 
 		void Cursor::enable()
 		{
-			if (mAnimationFrames.size() > 1)
+			if (mNumFrames > 1)
 			{
 				// Animated, set the begin and do everything else in setCurrentFrame()
 				mBeginTimeStamp = ui_timestamp();
 				mLastFrame = static_cast<size_t>(-1);
 			}
-			else
+			else if (!mAnimationFrames.empty())
 			{
 				// Not animated, just set the first frame
 				SDL_SetCursor(mAnimationFrames.front());
@@ -160,6 +172,19 @@ namespace io
 		int Cursor::getBitmapHandle()
 		{
 			return mBitmapHandle;
+		}
+
+		int Cursor::getCurrentFrameBitmap()
+		{
+			if (mNumFrames <= 1) {
+				return mBitmapHandle;
+			}
+
+			float diffSeconds = i2fl(ui_timestamp_since(mBeginTimeStamp)) / TIMESTAMP_FREQUENCY;
+			int frameIndex = bm_get_anim_frame(mBitmapHandle, diffSeconds, 0.0f, true);
+			CLAMP(frameIndex, 0, mNumFrames - 1);
+
+			return mBitmapHandle + frameIndex;
 		}
 
 		CursorManager* CursorManager::mSingleton = nullptr;
@@ -209,8 +234,11 @@ namespace io
 			bm_get_info(bitmapHandle, nullptr, nullptr, nullptr, &nframes, &fps);
 
 			std::unique_ptr<Cursor> cursor(new Cursor(bitmapHandle));
+			cursor->setNumFrames(std::max(nframes, 1));
 
-			for (int i = 0; i < nframes; ++i)
+			// With -software_cursor the renderer draws the bitmap itself, so no SDL cursors are needed.
+			// Some video drivers can't create them at all, which would otherwise fail the whole cursor.
+			for (int i = 0; i < nframes && !Cmdline_software_cursor; ++i)
 			{
 				auto sdlCursor = bitmapToCursor(bitmapHandle + i);
 				if (sdlCursor != nullptr) {
@@ -284,6 +312,31 @@ namespace io
 			{
 				manager->mCurrentCursor->setCurrentFrame();
 			}
+		}
+
+		void CursorManager::drawSoftwareCursor()
+		{
+			if (!Cmdline_software_cursor) {
+				return;
+			}
+
+			CursorManager* manager = get();
+			if (manager == nullptr || manager->mCurrentCursor == nullptr || !manager->isCursorShown()) {
+				return;
+			}
+
+			int frame = manager->mCurrentCursor->getCurrentFrameBitmap();
+			if (!bm_is_valid(frame)) {
+				return;
+			}
+
+			// Same hot spot as the SDL cursor: the upper left corner
+			int mx, my;
+			mouse_get_pos(&mx, &my);
+
+			gr_reset_clip();
+			gr_set_bitmap(frame);
+			gr_bitmap(mx, my, GR_RESIZE_NONE);
 		}
 
 		void CursorManager::shutdown()

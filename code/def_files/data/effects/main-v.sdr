@@ -144,8 +144,7 @@ layout(location = 0) out VertexOutput {
 	vec4 velocityPrevClip;
 
 #prereplace IF_FLAG_COMPILED MODEL_SDR_FLAG_SHADOWS
-	vec4 shadowUV[NUM_SHADOW_CASCADES];
-	vec4 shadowPos;
+	vec3 shadowUV[NUM_SHADOW_CASCADES]; // xy = shadow map UV, z = depth. The cascade index is rebuilt in main-f.sdr.
 #prereplace ENDIF_FLAG_COMPILED MODEL_SDR_FLAG_SHADOWS
 
 #ifdef SDR_FLAG_SW_CLIP_FALLBACK
@@ -169,8 +168,7 @@ out VertexOutput {
 	vec4 texCoord;
 
 #prereplace IF_FLAG_COMPILED MODEL_SDR_FLAG_SHADOWS
-	vec4 shadowUV[NUM_SHADOW_CASCADES];
-	vec4 shadowPos;
+	vec3 shadowUV[NUM_SHADOW_CASCADES]; // xy = shadow map UV, z = depth. The cascade index is rebuilt in main-f.sdr.
 #prereplace ENDIF_FLAG_COMPILED MODEL_SDR_FLAG_SHADOWS
 
 #ifdef SDR_FLAG_SW_CLIP_FALLBACK
@@ -240,9 +238,10 @@ void main()
 #endif
 	#prereplace IF_FLAG MODEL_SDR_FLAG_SHADOWS
 		vec4 shadowPos = shadow_mv_matrix * modelMatrix * orient * vertPosition;
-		vertOut.shadowPos = shadowPos;
 		for (int i = 0; i < NUM_SHADOW_CASCADES; i++) {
-			vertOut.shadowUV[i] = transformToShadowMap(shadow_proj_matrix[i], i, shadowPos);
+			// .z is just the cascade index, so it isn't passed on: that saves a varying per cascade,
+			// which drivers with only 60 varying components (Mali-G31 r13p0) need
+			vertOut.shadowUV[i] = transformToShadowMap(shadow_proj_matrix[i], i, shadowPos).xyw;
 		}
 	#prereplace ENDIF_FLAG //MODEL_SDR_FLAG_SHADOWS
 

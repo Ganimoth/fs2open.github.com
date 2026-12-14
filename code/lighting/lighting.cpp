@@ -144,8 +144,13 @@ static auto DeferredCockpitLightingOption = options::OptionBuilder<bool>("Graphi
                   .parser(parse_deferredcockpit_lighting_func)
                   .finish();
 
+bool Deferred_lighting_unsupported = false;
+
 bool light_deferred_enabled()
 {
+	if (Deferred_lighting_unsupported) {
+		return false;
+	}
 	if (Using_in_game_options) {
 		static bool isToggledOn = DeferredLightingOption->getValue();
 		// This used to get the value of the option object itself,
@@ -161,6 +166,9 @@ bool light_deferred_enabled()
 
 bool light_deferredcockpit_enabled()
 {
+	if (Deferred_lighting_unsupported) {
+		return false;
+	}
 	if (Using_in_game_options) {
 		static bool isToggledOn = DeferredCockpitLightingOption->getValue();
 		// Note, the above comment within light_deferred_enabled()

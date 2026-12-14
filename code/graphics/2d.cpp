@@ -1252,13 +1252,31 @@ static SCP_string anisotropic_display(float val)
 	sprintf(out, "%.0fx", val);
 	return out;
 }
+// Set by default_settings.tbl; below 1 means "the most that the GPU supports"
+static float Anisotropy_table_default = 0.0f;
+
 static float anisotropic_default()
 {
 	float max;
 	if (!gr_get_property(gr_property::MAX_ANISOTROPY, &max)) {
 		return 1.0f;
 	}
+	if (Anisotropy_table_default >= 1.0f) {
+		return std::min(Anisotropy_table_default, max);
+	}
 	return max;
+}
+
+static void parse_anisotropy_func()
+{
+	float value;
+	stuff_float(&value);
+
+	if (value < 1.0f) {
+		error_display(0, "%f is not a valid anisotropic filtering level, it must be at least 1.0", value);
+	} else {
+		Anisotropy_table_default = value;
+	}
 }
 
 // coverity[GLOBAL_INIT_ORDER] -- safe; OptionBuilder::finish() uses Meyers singleton
@@ -1271,6 +1289,7 @@ static auto AnisotropyOption = options::OptionBuilder<float>("Graphics.Anisotrop
                      .default_func(anisotropic_default)
                      .level(options::ExpertLevel::Advanced)
                      .importance(78)
+                     .parser(parse_anisotropy_func)
                      .finish();
 
 float gr_anisotropy_setting()

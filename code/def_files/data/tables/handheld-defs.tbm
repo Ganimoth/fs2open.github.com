@@ -1,0 +1,60 @@
+; Handheld port: default options for a first launch, and for any option that the player has not saved yet.
+;
+; The retail detail options take one value per preset: ( Low  Medium  High  VeryHigh ).
+; Only Medium differs from the engine; handheld-mod.tbm makes it the preset of new pilots.
+; Medium in the engine:  Lighting 3, Shields 2, Textures 2, Nebula 2, Stars 2, Models 2, Debris 2, Particles 2.
+
+#DEFAULT SETTINGS
+
+$Option Key: Graphics.Lighting
++Value: ( 2 2 4 4 )
+
+$Option Key: Graphics.ShieldEffects
++Value: ( 0 1 3 4 )
+
+$Option Key: Graphics.Texture
++Value: ( 0 2 3 4 )
+
+$Option Key: Graphics.NebulaDetail
++Value: ( 0 2 2 4 )
+
+$Option Key: Graphics.Stars
++Value: ( 0 1 4 4 )
+
+$Option Key: Graphics.Detail
++Value: ( 0 2 2 4 )
+
+$Option Key: Graphics.SmallDebris
++Value: ( 0 1 3 4 )
+
+$Option Key: Graphics.Particles
++Value: ( 0 1 3 4 )
+
+$Option Key: Graphics.DeferredCockpitLighting
++Value: false
+
+$Option Key: Graphics.DeferredLighting
++Value: false
+
+$Option Key: Graphics.3DShockwaves
++Value: false
+
+$Option Key: Graphics.MotionDebris
++Value: false
+
+$Option Key: Graphics.SoftParticles
++Value: false
+
+$Option Key: Graphics.Lightshafts
++Value: false
+
+$Option Key: Graphics.PostProcessing
++Value: false
+
+$Option Key: Graphics.TextureFilter
++Value: Bilinear
+
+$Option Key: Graphics.Anisotropy
++Value: 1.0
+
+#END

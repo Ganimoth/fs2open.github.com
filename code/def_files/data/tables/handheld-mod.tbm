@@ -1,0 +1,8 @@
+; Handheld port: new pilots start with the Medium detail preset (the engine default is Very High).
+; handheld-defs.tbm lowers the Medium preset to values that suit Mali GPUs.
+
+#GRAPHICS SETTINGS
+
+$Default Detail Level: 1
+
+#END

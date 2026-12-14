@@ -11,6 +11,12 @@ const float GLOW_MAP_SRGB_MULTIPLIER	= 3.0;
 const float PI = 3.14159f;
 
 
+#if defined(GL_ES) && defined(USE_MEDIUMP)
+// Fresnel and Blinn-Phong work on unit vectors and colors, where half precision is enough. GGX below stays
+// highp: its distribution term divides values near 1e-8, which are 0 in half precision.
+precision mediump float;
+#endif
+
 vec3 FresnelSchlick(vec3 halfVec, vec3 view, vec3 specColor)
 {
 	return specColor + (vec3(1.0) - specColor) * pow(1.0 - clamp(dot(view, halfVec), 0.0, 1.0), 5.0);
@@ -20,6 +26,10 @@ vec3 SpecularBlinnPhong(vec3 specColor, vec3 light, vec3 normal, vec3 halfVec, f
 {
 	return mix(specColor, FresnelSchlick(specColor, light, halfVec), fresnel) * ((specPower + 2.0) / 8.0 ) * pow(clamp(dot(normal, halfVec), 0.0, 1.0), specPower) * dotNL;
 }
+
+#ifdef GL_ES
+precision highp float; // the default of all shaders that include this file
+#endif
 
 float GeometrySchlickGGX(float dotAB, float k)
 {

@@ -5,6 +5,11 @@ precision highp float;
 const float SRGB_GAMMA = 2.2;
 const float SRGB_GAMMA_INVERSE = 1.0 / SRGB_GAMMA;
 
+#if defined(GL_ES) && defined(USE_MEDIUMP)
+// The sRGB curves work on colors near 0..1, where half precision is enough. Mali GPUs run it twice as fast.
+precision mediump float;
+#endif
+
 float srgb_to_linear(float val) {
 	return pow(val, SRGB_GAMMA);
 }
@@ -30,6 +35,10 @@ vec3 linear_to_srgb(vec3 val) {
 vec4 linear_to_srgb(vec4 val) {
 	return pow(val, vec4(SRGB_GAMMA_INVERSE));
 }
+
+#ifdef GL_ES
+precision highp float; // the default of all shaders that include this file
+#endif
 
 // ===== HDR10 helpers (PQ / ST.2084 + BT.2020) =====
 //

@@ -68,6 +68,45 @@ static bool conversion_needed(const DDS_HEADER &dds_header)
 	return false;
 }
 
+// Without S3TC (Mali GPUs on GLES) a DXT1 image is decompressed. Store it with 16 bits per pixel (A1R5G5B5, the
+// existing 16-bit path of bmpman and the OpenGL backend) instead of 32: half the memory and half the bandwidth when
+// sampling, and DXT1 holds at most 1 bit of alpha anyway. Only for the OpenGL backend and only for 2D images: cube
+// maps and 3D images keep 32 bits. FS2_DXT1_32BIT=1 in the environment turns it off, to compare speed and image.
+static bool dxt1_to_16bit(const DDS_HEADER &dds_header)
+{
+	if (((dds_header.ddspf.dwFlags & DDPF_FOURCC) != DDPF_FOURCC) || (dds_header.ddspf.dwFourCC != FOURCC_DXT1)) {
+		return false;
+	}
+
+	if ((dds_header.dwCaps2 & DDSCAPS2_CUBEMAP) || ((dds_header.dwFlags & DDSD_DEPTH) == DDSD_DEPTH)) {
+		return false;
+	}
+
+	if (gr_screen.mode != GraphicsAPI::OpenGL) {
+		return false;
+	}
+
+	static const bool enabled = [] {
+		const char* full = getenv("FS2_DXT1_32BIT");
+		const bool use = (full == nullptr || full[0] == '\0' || full[0] == '0');
+		mprintf(("DDS: decompressed DXT1 images use %d bits per pixel\n", use ? 16 : 32));
+		return use;
+	}();
+
+	return enabled;
+}
+
+// RGBA8888 (the output of the block decoder) to A1R5G5B5, with rounding
+static inline uint16_t rgba8888_to_a1r5g5b5(const ubyte *px)
+{
+	const uint r = (px[0] * 31u + 127u) / 255u;
+	const uint g = (px[1] * 31u + 127u) / 255u;
+	const uint b = (px[2] * 31u + 127u) / 255u;
+	const uint a = (px[3] >= 128) ? 1u : 0u;
+
+	return static_cast<uint16_t>((a << 15) | (r << 10) | (g << 5) | b);
+}
+
 // Memory usage for uncompressed textures is quite high. Some MVP assets can
 // require well over a GB of VRAM for a single ship after conversion. To help
 // alleviate this we need to resize those textures where possible. At 1024x1024
@@ -355,11 +394,13 @@ int dds_read_header(const char *filename, CFILE *img_cfp, int *width, int *heigh
 	convert = conversion_needed(dds_header);
 
 	if (convert) {
+		const bool to_16bit = dxt1_to_16bit(dds_header);
+
 		// switch to uncompressed format and reset vars
 		dds_header.ddspf.dwFlags &= ~DDPF_FOURCC;
 		dds_header.ddspf.dwFlags |= DDPF_RGB;
 
-		dds_header.ddspf.dwRGBBitCount = 32;
+		dds_header.ddspf.dwRGBBitCount = to_16bit ? 16 : 32;
 
 		// NOTE: modifies header and returns offset for mipmap count
 		dds_header.dwMipMapCount -= conversion_resize(dds_header);
@@ -467,6 +508,14 @@ int dds_read_bitmap(const char *filename, ubyte *data, ubyte *bpp, int cf_type)
 		const int num_faces = (dds_header.dwCaps2 & DDSCAPS2_CUBEMAP) ? 6 : 1;
 		const bool has_depth = (dds_header.dwFlags & DDSD_DEPTH) == DDSD_DEPTH;
 
+		// For 16 bits, each level is decoded into this buffer and then packed into data. The decoder writes whole 4x4
+		// blocks with 4 bytes per pixel, which needs more room than the packed level has. The first level is the largest.
+		const bool to_16bit = dxt1_to_16bit(dds_header);
+		SCP_vector<ubyte> level_scratch;
+		if (to_16bit) {
+			level_scratch.resize(static_cast<size_t>(std::max(4U, dds_header.dwWidth)) * std::max(4U, dds_header.dwHeight) * 4);
+		}
+
 		switch (dds_header.ddspf.dwFourCC) {
 			case FOURCC_DX10:
 				decompress_dds = bcdec_bc7;
@@ -505,17 +554,32 @@ int dds_read_bitmap(const char *filename, ubyte *data, ubyte *bpp, int cf_type)
 				d_height = std::max(1U, dds_header.dwHeight >> (m - mipmap_offset));
 				d_depth = std::max(1U, dds_header.dwDepth >> (m - mipmap_offset));
 
+				ubyte *level_dst = to_16bit ? level_scratch.data() : (data + data_offset);
+
 				for (uint d = 0; d < d_depth; ++d) {
 					auto depth_offset = d * d_width * d_height * 4;
 
 					for (uint i = 0; i < d_height; i += 4) {
 						for (uint j = 0; j < d_width; j += 4) {
-							dst = data + data_offset + depth_offset + ((i * d_width + j) * 4);
+							dst = level_dst + depth_offset + ((i * d_width + j) * 4);
 
 							decompress_dds(src, dst, d_width * 4);
 							src += BLOCK_SIZE;
 						}
 					}
+				}
+
+				if (to_16bit) {
+					// 2D only, so d_depth is 1
+					auto packed = reinterpret_cast<uint16_t *>(data + data_offset);
+					const size_t count = static_cast<size_t>(d_width) * d_height;
+
+					for (size_t x = 0; x < count; ++x) {
+						packed[x] = rgba8888_to_a1r5g5b5(level_scratch.data() + x * 4);
+					}
+
+					data_offset += count * 2;
+					continue;
 				}
 
 				// we need it in bgra, XOR to the rescue
@@ -534,7 +598,7 @@ int dds_read_bitmap(const char *filename, ubyte *data, ubyte *bpp, int cf_type)
 		// switch to uncompressed format and reset vars (needed below to get correct bit count)
 		dds_header.ddspf.dwFlags &= ~DDPF_FOURCC;
 		dds_header.ddspf.dwFlags |= DDPF_RGB;
-		dds_header.ddspf.dwRGBBitCount = 32;
+		dds_header.ddspf.dwRGBBitCount = to_16bit ? 16 : 32;
 	}
 
 	if (bpp)

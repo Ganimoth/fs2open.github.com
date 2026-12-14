@@ -168,6 +168,11 @@ void opengl_draw_full_screen_textured(GLfloat u1, GLfloat v1, GLfloat u2, GLfloa
 // literal 1.0f extents whenever the bound texture came from that pipeline.
 void opengl_draw_full_screen_scene_texture();
 
+// Tells a tiled GPU (ES only) that an attachment of the bound draw framebuffer holds nothing that is needed: before a
+// pass overwrites all of it, or when its contents are not used again. Then the GPU does not load it into the tiles
+// at the start of the next pass, or does not store it at the end. Does nothing on desktop GL.
+void opengl_invalidate_draw_attachment(GLenum attachment);
+
 inline GLenum opengl_primitive_type(primitive_type prim_type);
 
 void gr_opengl_start_decal_pass();

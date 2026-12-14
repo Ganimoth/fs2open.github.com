@@ -121,6 +121,13 @@ void gr_opengl_flip()
 	if (!GL_initted)
 		return;
 
+	// The depth and stencil of the back buffer are not used after the frame (2D and 3D in menus clear them before use).
+	// Invalidate them while the back buffer is still bound, so a tiled GPU does not write them to memory now and does not
+	// load them again at the start of the next frame.
+	if (Cmdline_window_res && Back_framebuffer != 0 && GL_state.CurrentDrawFramebuffer() == Back_framebuffer) {
+		opengl_invalidate_draw_attachment(GL_DEPTH_STENCIL_ATTACHMENT);
+	}
+
 	if (Cmdline_window_res) {
 		GL_state.PopFramebufferState();
 	}
@@ -139,6 +146,7 @@ void gr_opengl_flip()
 			// just-rendered texture caused flicker on some drivers, so the hand-off to the screen
 			// always goes through glBlitFramebuffer instead.
 			GL_state.BindFrameBuffer(GammaBlit_framebuffer);
+			opengl_invalidate_draw_attachment(GL_COLOR_ATTACHMENT0); // the pass writes all of it
 			glViewport(0, 0, opengl_screen_pixel_width(), opengl_screen_pixel_height());
 
 			opengl_shader_set_current(gr_opengl_maybe_create_shader(SDR_TYPE_GAMMA_BLIT, 0));

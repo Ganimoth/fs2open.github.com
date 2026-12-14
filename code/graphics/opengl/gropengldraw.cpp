@@ -59,6 +59,12 @@ GLuint Back_depth_texture;
 GLuint GammaBlit_framebuffer;
 GLuint GammaBlit_texture;
 
+#ifdef USE_OPENGL_ES
+#define OPENGL_BACK_TEXTURE_FORMAT GL_RGBA8
+#else
+#define OPENGL_BACK_TEXTURE_FORMAT GL_RGBA16F
+#endif
+
 static GLuint Readback_framebuffer;
 static GLuint Readback_texture;
 
@@ -238,7 +244,10 @@ static void opengl_setup_present_render_targets()
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE);
 
-	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, back_w, back_h, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, nullptr);
+	// The back buffer only holds the final image (the tonemapped scene, the HUD and the menus) for the screen, which has
+	// 8 bits per channel. On ES use RGBA8: half the memory traffic of RGBA16F for every 2D draw and for the present,
+	// which matters on tiled GPUs with little bandwidth. A readback with GL_UNSIGNED_BYTE also needs it on ES.
+	glTexImage2D(GL_TEXTURE_2D, 0, OPENGL_BACK_TEXTURE_FORMAT, back_w, back_h, 0, GL_BGRA, GL_UNSIGNED_INT_8_8_8_8_REV, nullptr);
 
 	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, Back_texture, 0);
 	opengl_set_object_label(GL_TEXTURE, Back_texture, "Backbuffer texture");
@@ -1022,7 +1031,11 @@ size_t opengl_get_scene_render_target_bytes()
 	const auto back_w = static_cast<size_t>(Present_back_width);
 	const auto back_h = static_cast<size_t>(Present_back_height);
 
+#ifdef USE_OPENGL_ES
+	add_texture(Back_texture, back_w, back_h, RGBA8_BYTES);
+#else
 	add_texture(Back_texture, back_w, back_h, RGBA16F_BYTES);
+#endif
 	add_texture(Back_depth_texture, back_w, back_h, DEPTH24_STENCIL8_BYTES);
 	add_texture(GammaBlit_texture, back_w, back_h, RGBA8_BYTES);
 	add_texture(Readback_texture, screen_w, screen_h, RGBA8_BYTES);
@@ -1639,6 +1652,15 @@ GLuint opengl_screen_readback_framebuffer()
 	GL_state.PopFramebufferState();
 
 	return Readback_framebuffer;
+}
+
+void opengl_invalidate_draw_attachment(GLenum attachment)
+{
+#ifdef USE_OPENGL_ES
+	glInvalidateFramebuffer(GL_DRAW_FRAMEBUFFER, 1, &attachment);
+#else
+	(void)attachment;
+#endif
 }
 
 void opengl_draw_full_screen_scene_texture()

@@ -679,6 +679,11 @@ int bm_get_num_mipmaps(int handle);
 bool bm_has_alpha_channel(int handle);
 
 /**
+ * @brief The bits per pixel of the image data as loaded (for example 16 for a DXT1 image stored as A1R5G5B5)
+ */
+int bm_get_true_bpp(int handle);
+
+/**
  * @brief (DEBUG) Prints all loaded bitmaps to an outwindow
  */
 void bm_print_bitmaps();

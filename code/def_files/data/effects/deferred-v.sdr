@@ -3,6 +3,9 @@ precision highp float;
 precision highp int;
 #endif
 
+// mediump is only for fragment shaders
+#undef USE_MEDIUMP
+
 #include "lighting.sdr"
 
 #ifdef VULKAN

@@ -1050,6 +1050,10 @@ bool bm_has_alpha_channel(int handle) {
 	return (entry->bm.true_bpp == 32);
 }
 
+int bm_get_true_bpp(int handle) {
+	return bm_get_entry(handle)->bm.true_bpp;
+}
+
 void bm_init() {
 	Assertion(!bm_inited, "bmpman cannot be initialized more than once!");
 

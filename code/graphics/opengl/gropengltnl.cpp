@@ -117,6 +117,11 @@ struct opengl_buffer_object {
 	BufferUsageHint usage;
 	size_t size;
 
+	// End of the part of the current storage that holds data. The storage starts empty with every glBufferData, so
+	// no draw can use the part after this. Writes there need no synchronization (see the GLES path of
+	// gr_opengl_update_buffer_data_offset).
+	size_t written_end;
+
 	GLuint texture;	// for texture buffer objects
 };
 
@@ -225,6 +230,8 @@ gr_buffer_handle opengl_create_buffer_object(GLenum type, GLenum gl_usage, Buffe
 	buffer_obj.usage = usage;
 	buffer_obj.type = type;
 	buffer_obj.size = 0;
+	buffer_obj.written_end = 0;
+	buffer_obj.texture = 0;
 
 	glGenBuffers(1, &buffer_obj.buffer_id);
 
@@ -294,6 +301,7 @@ void gr_opengl_update_buffer_data(gr_buffer_handle handle, size_t size, const vo
 	} else {
 		glBufferData(buffer_obj.type, size, data, buffer_obj.gl_usage);
 	}
+	buffer_obj.written_end = (data != nullptr) ? size : 0;
 
 	if (opengl_buffer_is_geometry(buffer_obj.type)) {
 		GL_geometry_bytes_used -= buffer_obj.size;
@@ -316,7 +324,28 @@ void gr_opengl_update_buffer_data_offset(gr_buffer_handle handle, size_t offset,
 
 	opengl_bind_buffer_object(handle);
 
+#ifdef USE_OPENGL_ES
+	// The immediate buffer gets one small write per 2D quad, line or polygon, into storage that earlier draws of the
+	// frame still use. glBufferSubData on such a buffer makes Mali drivers copy the buffer or wait for the GPU. A
+	// write after written_end goes to a part that no draw uses yet, so it can go through an unsynchronized map.
+	if (offset >= buffer_obj.written_end && offset + size <= buffer_obj.size) {
+		void* dest = glMapBufferRange(buffer_obj.type,
+			static_cast<GLintptr>(offset),
+			static_cast<GLsizeiptr>(size),
+			GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_RANGE_BIT | GL_MAP_UNSYNCHRONIZED_BIT);
+		if (dest != nullptr) {
+			memcpy(dest, data, size);
+			if (glUnmapBuffer(buffer_obj.type) == GL_TRUE) {
+				buffer_obj.written_end = offset + size;
+				return;
+			}
+			// The storage was lost while mapped (GL_FALSE): write the data again in the usual way.
+		}
+	}
+#endif
+
 	glBufferSubData(buffer_obj.type, offset, size, data);
+	buffer_obj.written_end = std::max(buffer_obj.written_end, offset + size);
 }
 void* gr_opengl_map_buffer(gr_buffer_handle handle)
 {

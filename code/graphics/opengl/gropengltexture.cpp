@@ -741,6 +741,11 @@ void opengl_determine_bpp_and_flags(int bitmap_handle, int bitmap_type, uint& bi
 			if (bm_get_type(bitmap_handle) == BM_TYPE_PCX) {
 				// PCX is special since the locking code only works with bpp = 16 for some reason
 				bpp = 16;
+			} else if (bitmap_type == TCACHE_TYPE_NORMAL && (bm_get_type(bitmap_handle) == BM_TYPE_DDS || bm_get_type(bitmap_handle) == BM_TYPE_EFF) &&
+			           bm_get_true_bpp(bitmap_handle) == 16) {
+				// 16-bit DDS (A1R5G5B5, also as frames of an EFF), for example a decompressed DXT1 on GLES: keep it at
+				// 16 bits (GL_RGB5_A1) instead of expanding it to 24
+				bpp = 16;
 			} else {
 				if (bm_has_alpha_channel(bitmap_handle)) {
 					bpp = 32; // Since this bitmap has an alpha channel we need to respect that

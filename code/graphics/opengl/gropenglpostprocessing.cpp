@@ -99,6 +99,8 @@ void opengl_post_pass_tonemap()
 		data->hdr_peak_nits = 0.0f; });
 
 	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, Scene_ldr_texture, 0);
+	// The pass writes all of the part that is used later, without blending
+	opengl_invalidate_draw_attachment(GL_COLOR_ATTACHMENT0);
 
 	GL_state.Texture.Enable(0, GL_TEXTURE_2D, Scene_color_texture);
 
@@ -311,6 +313,7 @@ void opengl_post_pass_fxaa()
 	Current_shader->program->Uniforms.setTextureUniform("tex", 0);
 
 	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, Scene_luminance_texture, 0);
+	opengl_invalidate_draw_attachment(GL_COLOR_ATTACHMENT0);
 
 	GL_state.Texture.Enable(0, GL_TEXTURE_2D, Scene_ldr_texture);
 
@@ -320,6 +323,7 @@ void opengl_post_pass_fxaa()
 	opengl_shader_set_current(gr_opengl_maybe_create_shader(SDR_TYPE_POST_PROCESS_FXAA, 0));
 
 	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, Scene_ldr_texture, 0);
+	opengl_invalidate_draw_attachment(GL_COLOR_ATTACHMENT0);
 
 	// basic/default uniforms
 	Current_shader->program->Uniforms.setTextureUniform("tex0", 0);

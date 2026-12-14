@@ -199,6 +199,18 @@ static SCP_string opengl_shader_get_header(shader_type type_id, int flags, bool 
 	if (GL_max_draw_buffers <= 5) {
 		sflags << "#define NO_DRAW_BUFFER_5\n";
 	}
+
+	// Lets the color math in gamma.sdr and lighting.sdr use half precision, which mobile GPUs run faster.
+	// FS2_GLES_HIGHP=1 in the environment turns it off, to compare speed and image.
+	static const bool use_mediump = [] {
+		const char* highp = getenv("FS2_GLES_HIGHP");
+		const bool use = (highp == nullptr || highp[0] == '\0' || highp[0] == '0');
+		mprintf(("GLES shaders: %s precision for color math\n", use ? "mediump" : "highp"));
+		return use;
+	}();
+	if (use_mediump) {
+		sflags << "#define USE_MEDIUMP\n";
+	}
 #endif
 
 	sflags << shader_get_shadow_cascade_defines();

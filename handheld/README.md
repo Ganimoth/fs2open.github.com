@@ -2,17 +2,19 @@
 
 A personal PortMaster-style port of fs2open for handhelds with Mali GPUs. It is not meant for upstream.
 
+The game runs with GLES by default. Adding `-vulkan` to `GAME_ARGS` in `fs2open.sh` uses the firmware's own Vulkan driver instead. If Vulkan then fails to start, the script runs the game again with GLES.
+
 Tested on these devices:
 
-| Device | Firmware | Renderer picked |
-|---|---|---|
-| RK3566 / Mali-G52 | dArkOS (5.10) | Vulkan, Mali blob |
-| RK3326 / Mali-G31 | dArkOS (5.10) | Vulkan, Mali blob |
-| RK3326 / Mali-G31 | dArkOS (4.4), AmberELEC | Vulkan, malisx2 |
-| H700 / Mali-G31 | knulli, muOS (fbdev) | Vulkan, malisx2 |
-| RK3566 | ROCKNIX (libmali or panfrost/panvk) | Vulkan, system driver |
+| Device | Firmware | GLES | Vulkan with `-vulkan` |
+|---|---|---|---|
+| RK3566 / Mali-G52 | dArkOS (5.10) | yes | Mali blob |
+| RK3326 / Mali-G31 | dArkOS (5.10) | yes | Mali blob |
+| RK3326 / Mali-G31 | dArkOS (4.4), AmberELEC | yes | no driver |
+| H700 / Mali-G31 | knulli, muOS (fbdev) | yes | no driver |
+| RK3566 | ROCKNIX (libmali or panfrost) | yes | Mali blob, or panvk |
 
-Without a usable Vulkan driver, the game runs on GLES.
+Until 2026-12-14 the port also shipped malisx2 as a Vulkan driver for the firmwares without one. `malisx2-report.md` describes what that took and why it was dropped.
 
 ## What the engine changes do
 
@@ -27,15 +29,22 @@ Without a usable Vulkan driver, the game runs on GLES.
   - The first connected controller is selected as Joy-0 when none is set.
   - The left stick moves the menu cursor.
 - **Plain black background behind popups.** Handheld builds don't capture the screen.
+- **GLES speed on Mali**
+  - Small writes to the immediate vertex buffer go through an unsynchronized map instead of `glBufferSubData`.
+  - The back buffer is RGBA8, and passes that overwrite a target invalidate it first.
+  - The sRGB and Blinn-Phong math in fragment shaders runs at mediump. `FS2_GLES_HIGHP=1` turns this off.
+  - Without S3TC, DXT1 images are decompressed to 16 bits per pixel instead of 32 (OpenGL only). `FS2_DXT1_32BIT=1` turns this off.
+- **Defaults for new pilots and first launches**, built into the binary (`code/def_files/data/tables/`)
+  - `handheld-mod.tbm`: new pilots start with the Medium detail preset instead of Very High.
+  - `handheld-defs.tbm`: lowers the Medium preset. It also turns off post-processing, lightshafts, soft particles, deferred lighting, 3D shockwaves and motion debris, and sets bilinear filtering with no anisotropic filtering.
+  - Settings already saved in a pilot or in `conf/data/*_settings.ini` keep their values.
+  - `Graphics.Anisotropy` can now be set in `default_settings.tbl`.
 
 ## Files here
 
-- `fs2open.sh`: the launch script. It picks the renderer by probing each Vulkan driver, and falls back to GLES. Its settings are described at its top.
+- `fs2open.sh`: the launch script. Its settings are described at its top.
 - `toolchain-aarch64.cmake`: the CMake toolchain for the cross build.
-- `vkprobe/vkprobe.c`: the Vulkan check the launch script runs before using a driver.
-- `malisx2/`
-  - `malisx2_icd.json`: a driver file with a path relative to itself.
-  - `gbm_stub.c`: a libgbm stand-in that forwards to the system's GBM when there is one.
+- `malisx2-report.md`: notes on the malisx2 setup that was removed, for a future attempt.
 - `sdl3-shim/sdl3-shim-vulkan.patch`: changes to the SDL3-on-SDL2 shim ([bmdhacks/SDL](https://github.com/bmdhacks/SDL/tree/sdl2-backend), branch `sdl2-backend`, base commit `6057d79`).
   - Vulkan windows, through SDL2 or `VK_KHR_display`.
   - Releasing SDL2's DRM master.
@@ -96,32 +105,14 @@ mkdir -p shim-build && cd shim-build && cmake ../sdl3-shim -G "Unix Makefiles" \
 
 Strip `libSDL3.so.0.5.0` and ship it as `libs.aarch64/libSDL3.so.0`. Only the shim can be shipped, never the real SDL3.
 
-### vkprobe and the libgbm stand-in
-
-```bash
-aarch64-linux-gnu-gcc -O2 -std=c11 -D_GNU_SOURCE -I build/aarch64-vulkan/lib/prebuilt/vulkan-headers/include -o vkprobe.aarch64 handheld/vkprobe/vkprobe.c -ldl
-```
-
-```bash
-aarch64-linux-gnu-gcc -O2 -shared -fPIC -fvisibility=hidden -Wl,-soname,libgbm.so.1 -o libgbm.so.1 handheld/malisx2/gbm_stub.c -ldl -lpthread
-```
-
 ## Port folder layout
 
 ```
 fs2open/
   fs2open.aarch64
-  vkprobe.aarch64
   libs.aarch64/                 the shim as libSDL3.so.0, OpenAL, FFmpeg, libshaderc_shared.so.1 (prebuilt)
-  libs.aarch64.vulkan-loader/   libvulkan.so.1 from the prebuilt package, used with malisx2 only
-  malisx2/
-    malisx2_icd.json            from handheld/malisx2
-    libvulkan_malisx2.so        from the malisx2 release, see below
-    libs/drm/libdrm.so.2        Ubuntu 22.04 arm64 libdrm2 (libdrm2_2.4.113-2~ubuntu0.22.04.1_arm64.deb)
-    libs/gbm/libgbm.so.1        the stand-in built above
   licenses/
 ```
 
-- The OpenAL, FFmpeg, shaderc and Vulkan loader libraries come from the prebuilt packages that CMake downloads into `build/*/lib/prebuilt/`.
-- malisx2 is the 0.7.0 release from [bmdhacks/malisx2](https://github.com/bmdhacks/malisx2/releases). Its library SHA-256 is `da775a58085f37b77fe2666752136a25e47377586628a01782c40abcbd456842`.
-- `libs/drm` and `libs/gbm` go on the library path only when the firmware lacks those libraries.
+- The OpenAL, FFmpeg and shaderc libraries come from the prebuilt packages that CMake downloads into `build/*/lib/prebuilt/`.
+- With `-vulkan`, the firmware's own Vulkan loader and driver are used; the port ships none.

@@ -34,12 +34,13 @@ VulkanRenderer::VulkanRenderer(std::unique_ptr<os::GraphicsOperations> graphicsO
 }
 void VulkanRenderer::createEncodeRenderPass(vk::Format swapChainFormat)
 {
-	// Color-only pass that writes the actual swap chain image. The fullscreen
-	// encode draw overwrites the whole image, so the prior contents are discarded.
+	// Color-only pass that writes the actual swap chain image. It starts black: the encode draw covers
+	// only the part that shows the frame (see gr_get_present_rect), the rest are black bars when the
+	// frame's aspect ratio differs from the window's. On tiled GPUs a clear costs no more than DontCare.
 	vk::AttachmentDescription colorAttachment;
 	colorAttachment.format = swapChainFormat;
 	colorAttachment.samples = vk::SampleCountFlagBits::e1;
-	colorAttachment.loadOp = vk::AttachmentLoadOp::eDontCare;
+	colorAttachment.loadOp = vk::AttachmentLoadOp::eClear;
 	colorAttachment.storeOp = vk::AttachmentStoreOp::eStore;
 	colorAttachment.stencilLoadOp = vk::AttachmentLoadOp::eDontCare;
 	colorAttachment.stencilStoreOp = vk::AttachmentStoreOp::eDontCare;

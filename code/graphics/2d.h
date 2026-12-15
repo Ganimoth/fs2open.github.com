@@ -1206,12 +1206,22 @@ extern void gr_screen_resize(int width, int height);
 extern int gr_get_resolution_class(int width, int height);
 
 /**
- * @brief Converts a position or delta from OS window pixels into internal render-target pixels
+ * @brief Where the rendered frame goes in a target of the given size when it is presented
+ *
+ * @details The frame (gr_screen.max_w x max_h) is scaled to the largest size that fits the target with
+ * the same aspect ratio, and centered. Where the aspect ratios differ, the rest of the target is black
+ * (letterbox or pillarbox). Without -window_res the rectangle is the whole target.
+ */
+void gr_get_present_rect(int target_w, int target_h, int& x, int& y, int& w, int& h);
+
+/**
+ * @brief Converts a position from OS window pixels into internal render-target pixels
  *
  * @details When -window_res is in effect the frame is rendered into an offscreen buffer sized
- * gr_screen.max_w/max_h and only stretched to the window when we flip, so everything the engine
- * draws lives in render space while SDL reports input in window space. These are pure scale
- * factors with no offset, so they are equally valid for absolute positions and for deltas.
+ * gr_screen.max_w/max_h and only scaled to the window when we flip (see gr_get_present_rect), so
+ * everything the engine draws lives in render space while SDL reports input in window space.
+ * Positions in the black bars are clamped to the edge of the frame. For movements use
+ * gr_window_to_render_delta(), which has no offset.
  *
  * Note that this is unrelated to the gr_resize_screen_pos() family, which handles the retail
  * 640/1024 menu coordinate system.
@@ -1219,11 +1229,21 @@ extern int gr_get_resolution_class(int width, int height);
 void gr_window_to_render_pos(float& x, float& y);
 
 /**
- * @brief Converts a position or delta from internal render-target pixels into OS window pixels
+ * @brief Converts a movement from OS window pixels into internal render-target pixels
+ */
+void gr_window_to_render_delta(float& x, float& y);
+
+/**
+ * @brief Converts a position from internal render-target pixels into OS window pixels
  *
  * @see gr_window_to_render_pos
  */
 void gr_render_to_window_pos(float& x, float& y);
+
+/**
+ * @brief Converts a movement from internal render-target pixels into OS window pixels
+ */
+void gr_render_to_window_delta(float& x, float& y);
 
 // Call this when your app ends.
 extern void gr_close();

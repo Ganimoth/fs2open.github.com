@@ -177,7 +177,20 @@ void gr_opengl_flip()
 
 		glReadBuffer(GL_COLOR_ATTACHMENT0);
 		glDrawBuffer(GL_BACK);
-		glBlitFramebuffer(0, 0, opengl_screen_pixel_width(), opengl_screen_pixel_height(), 0, 0, Cmdline_window_res->first, Cmdline_window_res->second, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+
+		// Keep the frame's aspect ratio: where it differs from the window's, the rest stays black
+		const int window_w = Cmdline_window_res->first;
+		const int window_h = Cmdline_window_res->second;
+		int dst_x, dst_y, dst_w, dst_h;
+		gr_get_present_rect(window_w, window_h, dst_x, dst_y, dst_w, dst_h);
+		if (dst_w != window_w || dst_h != window_h) {
+			GLboolean scissor = GL_state.ScissorTest(GL_FALSE);
+			GL_state.ColorMask(true, true, true, true);
+			glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+			glClear(GL_COLOR_BUFFER_BIT);
+			GL_state.ScissorTest(scissor);
+		}
+		glBlitFramebuffer(0, 0, opengl_screen_pixel_width(), opengl_screen_pixel_height(), dst_x, dst_y, dst_x + dst_w, dst_y + dst_h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
 		glDrawBuffer(GL_NONE);
 
 		GL_state.BindFrameBuffer(0, GL_READ_FRAMEBUFFER);

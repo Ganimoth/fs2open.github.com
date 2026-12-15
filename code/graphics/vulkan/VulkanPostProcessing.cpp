@@ -1046,22 +1046,31 @@ void VulkanPostProcessor::encodeToSwapChainPass(vk::CommandBuffer cmd, vk::Rende
 	rpBegin.framebuffer = framebuffer;
 	rpBegin.renderArea.offset = vk::Offset2D(0, 0);
 	rpBegin.renderArea.extent = extent;
+	// The render pass clears the image (black bars outside the frame, see below)
+	vk::ClearValue clearBlack;
+	clearBlack.color = vk::ClearColorValue(std::array<float, 4>{0.0f, 0.0f, 0.0f, 1.0f});
+	rpBegin.clearValueCount = 1;
+	rpBegin.pClearValues = &clearBlack;
 
 	cmd.beginRenderPass(rpBegin, vk::SubpassContents::eInline);
 	cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
 
+	// The frame keeps its aspect ratio; where it differs from the swap chain's, the rest stays black
+	int dstX, dstY, dstW, dstH;
+	gr_get_present_rect(static_cast<int>(extent.width), static_cast<int>(extent.height), dstX, dstY, dstW, dstH);
+
 	vk::Viewport viewport;
-	viewport.x = 0.0f;
-	viewport.y = 0.0f;
-	viewport.width = static_cast<float>(extent.width);
-	viewport.height = static_cast<float>(extent.height);
+	viewport.x = static_cast<float>(dstX);
+	viewport.y = static_cast<float>(dstY);
+	viewport.width = static_cast<float>(dstW);
+	viewport.height = static_cast<float>(dstH);
 	viewport.minDepth = 0.0f;
 	viewport.maxDepth = 1.0f;
 	cmd.setViewport(0, viewport);
 
 	vk::Rect2D scissor;
-	scissor.offset = vk::Offset2D(0, 0);
-	scissor.extent = extent;
+	scissor.offset = vk::Offset2D(dstX, dstY);
+	scissor.extent = vk::Extent2D(static_cast<uint32_t>(dstW), static_cast<uint32_t>(dstH));
 	cmd.setScissor(0, scissor);
 
 	DescriptorWriter writer;

@@ -2212,6 +2212,42 @@ void gr_screen_resize(int width, int height)
 	}
 }
 
+void gr_get_present_rect(int target_w, int target_h, int& x, int& y, int& w, int& h)
+{
+	x = 0;
+	y = 0;
+	w = target_w;
+	h = target_h;
+
+	if (!Cmdline_window_res || gr_screen.max_w <= 0 || gr_screen.max_h <= 0 || target_w <= 0 || target_h <= 0) {
+		return;
+	}
+
+	// Keep the aspect ratio of the frame: compare target_w / target_h with max_w / max_h without dividing
+	const long long frame_w = gr_screen.max_w;
+	const long long frame_h = gr_screen.max_h;
+	if (static_cast<long long>(target_w) * frame_h > static_cast<long long>(target_h) * frame_w) {
+		// The target is wider: bars left and right
+		w = static_cast<int>((static_cast<long long>(target_h) * frame_w + frame_h / 2) / frame_h);
+		x = (target_w - w) / 2;
+	} else {
+		// The target is taller (or the same shape): bars above and below
+		h = static_cast<int>((static_cast<long long>(target_w) * frame_h + frame_w / 2) / frame_w);
+		y = (target_h - h) / 2;
+	}
+}
+
+// The part of the window that shows the frame, in window pixels
+static void gr_window_present_rect(float& x, float& y, float& w, float& h)
+{
+	int ix, iy, iw, ih;
+	gr_get_present_rect(Cmdline_window_res->first, Cmdline_window_res->second, ix, iy, iw, ih);
+	x = i2fl(ix);
+	y = i2fl(iy);
+	w = i2fl(std::max(iw, 1));
+	h = i2fl(std::max(ih, 1));
+}
+
 void gr_window_to_render_pos(float& x, float& y)
 {
 	if (!Cmdline_window_res) {
@@ -2219,8 +2255,28 @@ void gr_window_to_render_pos(float& x, float& y)
 		return;
 	}
 
-	x *= i2fl(gr_screen.max_w) / static_cast<float>(Cmdline_window_res->first);
-	y *= i2fl(gr_screen.max_h) / static_cast<float>(Cmdline_window_res->second);
+	float rx, ry, rw, rh;
+	gr_window_present_rect(rx, ry, rw, rh);
+
+	x = (x - rx) * i2fl(gr_screen.max_w) / rw;
+	y = (y - ry) * i2fl(gr_screen.max_h) / rh;
+
+	// Positions in the black bars belong to the nearest edge of the frame
+	CLAMP(x, 0.0f, i2fl(gr_screen.max_w - 1));
+	CLAMP(y, 0.0f, i2fl(gr_screen.max_h - 1));
+}
+
+void gr_window_to_render_delta(float& x, float& y)
+{
+	if (!Cmdline_window_res) {
+		return;
+	}
+
+	float rx, ry, rw, rh;
+	gr_window_present_rect(rx, ry, rw, rh);
+
+	x *= i2fl(gr_screen.max_w) / rw;
+	y *= i2fl(gr_screen.max_h) / rh;
 }
 
 void gr_render_to_window_pos(float& x, float& y)
@@ -2229,8 +2285,24 @@ void gr_render_to_window_pos(float& x, float& y)
 		return;
 	}
 
-	x *= static_cast<float>(Cmdline_window_res->first) / i2fl(gr_screen.max_w);
-	y *= static_cast<float>(Cmdline_window_res->second) / i2fl(gr_screen.max_h);
+	float rx, ry, rw, rh;
+	gr_window_present_rect(rx, ry, rw, rh);
+
+	x = rx + x * rw / i2fl(gr_screen.max_w);
+	y = ry + y * rh / i2fl(gr_screen.max_h);
+}
+
+void gr_render_to_window_delta(float& x, float& y)
+{
+	if (!Cmdline_window_res) {
+		return;
+	}
+
+	float rx, ry, rw, rh;
+	gr_window_present_rect(rx, ry, rw, rh);
+
+	x *= rw / i2fl(gr_screen.max_w);
+	y *= rh / i2fl(gr_screen.max_h);
 }
 
 int gr_get_resolution_class(int width, int height)

@@ -160,7 +160,7 @@ namespace
 
 		float dx = e.motion.xrel;
 		float dy = e.motion.yrel;
-		gr_window_to_render_pos(dx, dy);
+		gr_window_to_render_delta(dx, dy);
 
 		if (Mouse_recenter_warp_pending && std::fabs(e.motion.x - Mouse_recenter_x) < 1.0f &&
 			std::fabs(e.motion.y - Mouse_recenter_y) < 1.0f) {
@@ -665,7 +665,7 @@ void mouse_joystick_frame()
 	gr_render_to_window_pos(win_x, win_y);
 	float win_dx = new_x - pos_x;
 	float win_dy = new_y - pos_y;
-	gr_render_to_window_pos(win_dx, win_dy);
+	gr_render_to_window_delta(win_dx, win_dy);
 
 	pos_x = new_x;
 	pos_y = new_y;

@@ -33,6 +33,10 @@ export SDL_VIDEO_DRIVER=sdl2
 # The game draws its own cursor (-software_cursor): keep the firmware's SDL2 cursor hidden, or a
 # compositor (sway on ROCKNIX) shows it whenever mouse events arrive, e.g. clicks from gptokeyb2
 export SDL3SHIM_HIDE_CURSOR=1
+# panfrost (Mesa) offers only GLES 3.1 on these Mali GPUs; the game needs GLES 3.2 and GLSL ES 320.
+# Only Mesa drivers read these, the Mali blob ignores them.
+export MESA_GLES_VERSION_OVERRIDE=3.2
+export MESA_GLSL_VERSION_OVERRIDE=320
 
 mkdir -p "$GAMEDIR/conf"
 
@@ -42,6 +46,11 @@ mkdir -p "$GAMEDIR/conf"
 #   GAME_ARGS="-software_cursor -shadow_quality 0 -vulkan"
 # If the game then fails to start, it is run again with GLES.
 GAME_ARGS="-software_cursor -shadow_quality 0"
+# RENDER_RES       the resolution the game renders at, whatever the screen's resolution. The frame is
+#                  scaled to the screen keeping its 4:3 shape, with black bars on other screens.
+#                  Empty: the game's own Resolution setting is used (Options, advanced graphics settings);
+#                  it starts at the screen's resolution, but keeps whatever it was last set to.
+RENDER_RES="640x480"
 # SDL3SHIM_VULKAN  how the SDL shim gets Vulkan windows: unset (default) tries SDL2's own Vulkan first,
 #                  then presents straight to the display; "sdl2" or "display" forces one
 # FS2_VK_DEBUG     1: the Vulkan loader logs which drivers it finds and loads
@@ -51,7 +60,10 @@ GAME_ARGS="-software_cursor -shadow_quality 0"
 export VK_LOADER_LAYERS_DISABLE='VK_LAYER_MESA_device_select'
 [ "$FS2_VK_DEBUG" = "1" ] && export VK_LOADER_DEBUG=error,warn,info,driver
 
+[ -n "$RENDER_RES" ] && GAME_ARGS="$GAME_ARGS -render_res $RENDER_RES"
+
 # --- Diagnostics ----------------------------------------------------------------------------------
+echo "fs2open: render resolution ${RENDER_RES:-from the in-game setting}"
 case " $GAME_ARGS " in *" -vulkan "*) echo "fs2open: renderer Vulkan" ;; *) echo "fs2open: renderer GLES" ;; esac
 if grep -q SDL3SHIM_VULKAN "$GAMEDIR/libs.${DEVICE_ARCH}/libSDL3.so.0" 2>/dev/null; then
   echo "fs2open: SDL3 is the SDL2 shim with Vulkan support"

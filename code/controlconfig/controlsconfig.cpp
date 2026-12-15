@@ -2877,6 +2877,23 @@ void control_check_indicate()
 }
 
 /**
+ * True if the given control is bound to a key or button that also navigates the comms menu
+ */
+static bool shares_comms_menu_binding(const CCI& item)
+{
+	for (size_t i = 0; i < Control_config.size(); ++i) {
+		const auto& comms = Control_config[i];
+		if (!(comms.conflict_groups & CONFLICT_GROUP_COMMS_MENU) || comms.empty()) {
+			continue;
+		}
+		if (item.has_first_conflict(comms) || item.has_second_conflict(comms)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/**
  * @brief Checks if a control is being used by the player this frame by checking the bound control input bindings.
  * 
  * @param[in] id    The IoActionId of the control to check
@@ -2913,8 +2930,20 @@ int check_control_used(int id, int key)
 
 	// Filter actions based on conflict groups and current mode
 	{
-		int active_group = game_is_photo_mode_active() ? CONFLICT_GROUP_PHOTO_MODE : CONFLICT_GROUP_DEFAULT;
+		const bool photo_mode = game_is_photo_mode_active();
+		const bool comms_menu = !photo_mode && (Game_mode & GM_IN_MISSION) && (Player != nullptr) &&
+		                        (Player->flags & PLAYER_FLAGS_MSG_MODE);
+
+		int active_group = photo_mode ? CONFLICT_GROUP_PHOTO_MODE : CONFLICT_GROUP_DEFAULT;
+		if (comms_menu) {
+			active_group |= CONFLICT_GROUP_COMMS_MENU;
+		}
 		if (!(item.conflict_groups & active_group))
+			return 0;
+
+		// While the comms menu is open, its navigation keys and buttons belong to it. This is checked before
+		// anything reads the press, because reading a controller button's press uses it up.
+		if (comms_menu && !(item.conflict_groups & CONFLICT_GROUP_COMMS_MENU) && shares_comms_menu_binding(item))
 			return 0;
 	}
 

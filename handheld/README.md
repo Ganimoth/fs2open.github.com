@@ -29,6 +29,8 @@ Until 2026-12-14 the port also shipped malisx2 as a Vulkan driver for the firmwa
   - The first connected controller is selected as Joy-0 when none is set.
   - The left stick moves the menu cursor.
 - **Plain black background behind popups.** Handheld builds don't capture the screen.
+- **Controller only aims by default.** The built-in defaults (new pilots and the "default" preset) keep no controller bindings except the Turn (Yaw) and Pitch axes on Joy-0 X/Y; everything else is meant to come from gptokeyb2 as keys and mouse clicks. Keyboard and mouse defaults are unchanged, and controller buttons can still be bound in the controls screen. Existing pilots keep their bindings.
+- **Comms menu navigation owns its buttons.** The existing Communication Menu Move Up / Move Down / Select actions (Computer tab, unbound by default) are only active while the comms menu is open, and then any other action bound to the same keys or buttons is ignored. The D-pad and a confirm button can carry both normal actions and the comms menu, and the controls screen doesn't flag them as conflicts.
 - **Aspect-correct scaling.** When the render resolution differs from the screen's, the frame is scaled to fit with its own aspect ratio and black bars around it, in GLES and Vulkan, and mouse input is mapped through the same rectangle. `fs2open.sh` renders at 640x480 by default (`RENDER_RES`; empty uses the in-game Resolution setting).
 - **GLES speed on Mali**
   - Small writes to the immediate vertex buffer go through an unsynchronized map instead of `glBufferSubData`.

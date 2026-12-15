@@ -286,11 +286,26 @@ void control_config_common_init_bindings() {
 
 
 	//Comms Controls
-	(COMMS_MENU_MOVE_UP,                                             -1, -1, COMPUTER_TAB, 1883, "Communication Menu Move Up",   CC_TYPE_TRIGGER)
-	(COMMS_MENU_MOVE_DOWN,                                           -1, -1, COMPUTER_TAB, 1884, "Communication Menu Move Down", CC_TYPE_TRIGGER)
-	(COMMS_MENU_SELECT,                                              -1, -1, COMPUTER_TAB, 1885, "Communication Menu Select",    CC_TYPE_TRIGGER)
+	(COMMS_MENU_MOVE_UP,                                             -1, -1, COMPUTER_TAB, 1883, "Communication Menu Move Up",   CC_TYPE_TRIGGER, false, CONFLICT_GROUP_COMMS_MENU)
+	(COMMS_MENU_MOVE_DOWN,                                           -1, -1, COMPUTER_TAB, 1884, "Communication Menu Move Down", CC_TYPE_TRIGGER, false, CONFLICT_GROUP_COMMS_MENU)
+	(COMMS_MENU_SELECT,                                              -1, -1, COMPUTER_TAB, 1885, "Communication Menu Select",    CC_TYPE_TRIGGER, false, CONFLICT_GROUP_COMMS_MENU)
 
 	.end();	// Builder
+
+	// Handheld port: the built-in controller only aims, through the Turn (Yaw) and Pitch axes. Every other action
+	// comes from gptokeyb2 as keys and mouse clicks, so default controller bindings would make one press act twice.
+	// This only shapes the defaults (new pilots, and the "default" preset): players can still bind controller
+	// buttons themselves.
+	for (int i = 0; i < static_cast<int>(Control_config.size()); ++i) {
+		if (i == JOY_HEADING_AXIS || i == JOY_PITCH_AXIS) {
+			continue;
+		}
+		for (CC_bind* bind : {&Control_config[i].first, &Control_config[i].second}) {
+			if (bind->get_cid() >= CID_JOY0 && bind->get_cid() < CID_JOY_MAX) {
+				bind->clear();
+			}
+		}
+	}
 
 	// init default preset
 	Control_config_presets.clear();

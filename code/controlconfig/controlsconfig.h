@@ -607,6 +607,7 @@ class CC_preset {
 // Conflict group bitmasks. Bindings only conflict if their groups overlap (bitwise AND != 0).
 static const int CONFLICT_GROUP_DEFAULT    = (1 << 0);  //!< Standard gameplay bindings
 static const int CONFLICT_GROUP_PHOTO_MODE = (1 << 1);  //!< Bindings used within photo mode
+static const int CONFLICT_GROUP_COMMS_MENU = (1 << 2);  //!< Comms menu navigation: active only while the menu is open, and then other actions on the same keys and buttons wait
 
 class CCI : public CCB {
 public:

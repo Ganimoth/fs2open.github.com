@@ -27,6 +27,7 @@
 #include "missionui/redalert.h"
 #include "mod_table/mod_table.h"
 #include "network/multi.h"
+#include "options/OptionsManager.h"
 #include "osapi/osregistry.h"
 #include "pilotfile/pilotfile.h"
 #include "playerman/managepilot.h"
@@ -100,7 +101,10 @@ void init_new_pilot(player *p, int reset)
 		Game_skill_level = game_get_default_skill_level();
 
 		mprintf(( "Setting detail level to %d because of new pilot\n", static_cast<int>(cur_speed) ));
-		Use_mouse_to_fly = true;
+		// Handheld port: the mouse stays a mouse (retail made it Joy-0). The default controls bind mouse clicks and
+		// movement as mouse inputs, and in Joy-0 mode clicks would share button numbers with the built-in controller.
+		Use_mouse_to_fly = false;
+		options::OptionsManager::instance()->set_ingame_binary_option("Input.UseMouse", Use_mouse_to_fly);
 		Mouse_sensitivity = 4;
 		if (!Using_in_game_options) {
 			// This is handled by the in game options in this case

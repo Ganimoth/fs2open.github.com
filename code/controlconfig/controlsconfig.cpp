@@ -2877,6 +2877,57 @@ void control_check_indicate()
 }
 
 /**
+ * Handheld port: Increase/Decrease Throttle 5 Percent repeat while held, whatever the input. On PC the OS
+ * repeats a held key, but handheld input (gptokeyb2 on SDL2) sends no repeats and controller buttons never
+ * repeat. OS repeats of these keys are ignored instead, so the speed is the same everywhere.
+ */
+static const int THROTTLE_REPEAT_DELAY_MS    = 400;  // hold this long before the first repeat
+static const int THROTTLE_REPEAT_INTERVAL_MS = 100;  // then one more step this often
+
+struct held_repeat_state {
+	UI_TIMESTAMP held_since;
+	UI_TIMESTAMP next_repeat;
+};
+
+static held_repeat_state Throttle_repeat[2];  // PLUS_5_PERCENT_THROTTLE, MINUS_5_PERCENT_THROTTLE
+
+static held_repeat_state* throttle_repeat_state(int id)
+{
+	switch (id) {
+	case PLUS_5_PERCENT_THROTTLE:
+		return &Throttle_repeat[0];
+	case MINUS_5_PERCENT_THROTTLE:
+		return &Throttle_repeat[1];
+	default:
+		return nullptr;
+	}
+}
+
+/**
+ * True while a key (with the same Shift/Alt state) or controller input bound to the control is held down
+ */
+static bool control_binding_held(const CCI& item)
+{
+	if (joy_down(item.first) || joy_down(item.second)) {
+		return true;
+	}
+
+	const short z = item.get_btn(CID_KEYBOARD);
+	if (z < 0) {
+		return false;
+	}
+
+	int mask = 0;
+	if (key_is_pressed(KEY_LSHIFT, true) || key_is_pressed(KEY_RSHIFT, true)) {
+		mask |= KEY_SHIFTED;
+	}
+	if (key_is_pressed(KEY_LALT, true) || key_is_pressed(KEY_RALT, true)) {
+		mask |= KEY_ALTED;
+	}
+	return ((z & (KEY_SHIFTED | KEY_ALTED)) == mask) && key_is_pressed(z & KEY_MASK, true);
+}
+
+/**
  * True if the given control is bound to a key or button that also navigates the comms menu
  */
 static bool shares_comms_menu_binding(const CCI& item)
@@ -3000,10 +3051,30 @@ int check_control_used(int id, int key)
 		return 0;
 	}
 
-	if (((z >= 0) && (z == key)) ||
+	auto repeat = throttle_repeat_state(id);
+	if (repeat != nullptr) {
+		if (!control_binding_held(item)) {
+			repeat->held_since = UI_TIMESTAMP::invalid();
+		} else if (!repeat->held_since.isValid()) {
+			repeat->held_since = ui_timestamp();
+			repeat->next_repeat = ui_timestamp(THROTTLE_REPEAT_DELAY_MS);
+		}
+	}
+
+	// A key that has been down for a while is the OS repeating it; these controls do their own repeating
+	const bool key_matches = (z >= 0) && (z == key) &&
+		!((repeat != nullptr) && repeat->held_since.isValid() && (ui_timestamp_since(repeat->held_since) > 50));
+
+	if (key_matches ||
 		joy_down_count(item.first, 1) || joy_down_count(item.second, 1) ||
 		mouse_down_count(item.first, 1) || mouse_down_count(item.second, 1)) {
 		//mprintf(("Key used %d\n", key));
+		control_used(id);
+		return 1;
+	}
+
+	if ((repeat != nullptr) && repeat->held_since.isValid() && ui_timestamp_elapsed(repeat->next_repeat)) {
+		repeat->next_repeat = ui_timestamp(THROTTLE_REPEAT_INTERVAL_MS);
 		control_used(id);
 		return 1;
 	}

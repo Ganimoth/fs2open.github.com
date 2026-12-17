@@ -93,6 +93,9 @@ SCP_map<IoActionId, LuaHook> Lua_hooks;
 /**
  * Initializes the Control_config vector and the hardcoded defaults preset
  */
+// The hardcoded default bindings, kept even when controlconfigdefaults.tbl overrides the default preset
+static SCP_vector<CCB> Builtin_default_bindings;
+
 void control_config_common_init_bindings() {
 	Control_config.clear();	// Clear exisitng vectory, just in case init is run more than once for whatever reason
 
@@ -318,6 +321,9 @@ void control_config_common_init_bindings() {
 	}
 
 	Control_config_presets.push_back(preset);
+
+	// controlconfigdefaults.tbl may replace the default preset; key names in missions still mean these keys
+	Builtin_default_bindings = preset.bindings;
 };
 
 // Map used to convert strings in the Controlconfigdefaults.tbl into their respective IoActionId
@@ -614,7 +620,10 @@ int translate_key_to_index(const char *key, bool find_override)
 				}
 			}
 		} else {
-			const auto& default_bindings = Control_config_presets[0].bindings;
+			// Handheld port: key names in missions (training directives, key-pressed) are written for the retail
+			// layout, so resolve them through the hardcoded defaults rather than a default preset that
+			// controlconfigdefaults.tbl may have rebound. The player's own binding for that action is what shows.
+			const auto& default_bindings = Builtin_default_bindings.empty() ? Control_config_presets[0].bindings : Builtin_default_bindings;
 			for (i = 0; i < Control_config.size(); ++i) {
 				if (!Control_config[i].disabled && (default_bindings[i].get_btn(CID_KEYBOARD) == index)) {
 					index = static_cast<int>(i);
